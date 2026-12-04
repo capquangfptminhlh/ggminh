@@ -638,8 +638,8 @@ jobs:
           const expected={
             'camoufox-156.0.1-beta.36-prepared-source.tar.zst':['8a1c6a55115b255202d4c2e87818f61129fbd37799ad8c792b9b3ddc6dd8b0a6',946668160],
             'camoufox-156.0.1-win.x86_64-lhm-clean508.zip':['2d1d7713797dfeca01533a098a1d00ad312bb3d73697ca5f110381ef522fdebb',435748502],
-            'camoufox-source-and-notices.zip':['88d3589b3ba7ba52001fd969599c6f76e2e393c8f33f651a519604408a94f59e',8826057],
-            'SHA256SUMS.txt':['3b989ae63886157e511df97d8a1b1818937d190cf0f5d534a9a9764a628602a4',324]
+            'camoufox-source-and-notices.zip':['727033f2e89dd62b9c2c677ee0a32d7802d60892996e90b9ab0712d2fff48a1e',8831859],
+            'SHA256SUMS.txt':['e30b283df8767bca09f3a0df4bac4a51ee85e07bd1b144d68654b51da645dc86',324]
           };
           if(!r.draft||!r.prerelease||r.tag_name!=='camoufox-source-backed-156.0.1-d902390'||r.target_commitish!=='d9023904b63d86f6800d27289d201702361e19c4')throw Error('Unexpected release identity or publication state');
           if(r.assets.length!==Object.keys(expected).length)throw Error('Unexpected asset count');
