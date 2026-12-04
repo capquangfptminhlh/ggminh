@@ -6,6 +6,10 @@ on:
         description: Test exact PR133 installer on disposable Windows runner
         type: boolean
         default: false
+      source_build_storage_only:
+        description: Test source-backed clean508 engine storage on disposable Windows
+        type: boolean
+        default: false
   pull_request:
     paths:
       - '.github/workflows/camoufox-upstream-smoke.yml'
@@ -28,7 +32,7 @@ concurrency:
 
 jobs:
   real-windows-camoufox:
-    if: ${{ !inputs.pr133_installed_only }}
+    if: ${{ !inputs.pr133_installed_only && !inputs.source_build_storage_only }}
     runs-on: windows-latest
     timeout-minutes: 45
     steps:
@@ -155,7 +159,7 @@ jobs:
   # engine (camoufox-engine-build.yml). The engine is pinned by build run and
   # SHA-256; it is an UNSIGNED test build and is never packaged or published.
   patched-engine-storage:
-    if: ${{ !inputs.pr133_installed_only }}
+    if: ${{ !inputs.pr133_installed_only && !inputs.source_build_storage_only }}
     runs-on: windows-latest
     timeout-minutes: 45
     permissions:
@@ -241,7 +245,7 @@ jobs:
           retention-days: 7
 
   exact-pr133-installed:
-    if: ${{ inputs.pr133_installed_only }}
+    if: ${{ inputs.pr133_installed_only && !inputs.source_build_storage_only }}
     runs-on: windows-latest
     timeout-minutes: 45
     steps:
@@ -348,3 +352,75 @@ jobs:
         run: |
           node tools/test-pr133-upgrade.js
           if($LASTEXITCODE -ne 0){throw 'Old-to-new upgrade acceptance failed'}
+
+  source-build-storage:
+    if: ${{ inputs.source_build_storage_only && !inputs.pr133_installed_only }}
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Verify source build provenance
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $ErrorActionPreference='Stop'
+          $r=gh api "repos/$env:GITHUB_REPOSITORY/actions/runs/46153883672" | ConvertFrom-Json
+          if($LASTEXITCODE -ne 0 -or $r.conclusion -ne 'success' -or $r.head_sha -ne 'd9023904b63d86f6800d27289d201702361e19c4' -or $r.path -ne '.github/workflows/camoufox-engine-build.yml'){throw 'Source build provenance mismatch'}
+      - name: Install test dependencies
+        shell: pwsh
+        run: |
+          npm ci --ignore-scripts --no-audit --no-fund
+          if($LASTEXITCODE -ne 0){throw 'npm ci failed'}
+          npm install --no-save --no-package-lock --ignore-scripts --no-audit --no-fund playwright-core@1.62.0
+          if($LASTEXITCODE -ne 0){throw 'Playwright install failed'}
+      - uses: actions/download-artifact@v4
+        with:
+          name: camoufox-156.0.1-win.x86_64-lhm-clean508
+          run-id: '46153883672'
+          github-token: ${{ github.token }}
+          path: ${{ runner.temp }}/source-build-engine
+      - uses: actions/download-artifact@v4
+        with:
+          name: camoufox-156.0.1-win.x86_64-lhm-clean508-source
+          run-id: '46153883672'
+          github-token: ${{ github.token }}
+          path: ${{ runner.temp }}/source-build-source
+      - name: Verify source and engine hashes
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          $root=Join-Path $env:RUNNER_TEMP 'source-build-engine'
+          $source=Join-Path $env:RUNNER_TEMP 'source-build-source/camoufox-156.0.1-beta.36-prepared-source.tar.zst'
+          $zip=Join-Path $root 'camoufox-156.0.1-win.x86_64-lhm-clean508.zip'
+          if((Get-FileHash -Algorithm SHA256 -LiteralPath $source).Hash.ToLowerInvariant() -ne '8a1c6a55115b255202d4c2e87818f61129fbd37799ad8c792b9b3ddc6dd8b0a6'){throw 'Prepared source digest mismatch'}
+          if((Get-FileHash -Algorithm SHA256 -LiteralPath $zip).Hash.ToLowerInvariant() -ne '2d1d7713797dfeca01533a098a1d00ad312bb3d73697ca5f110381ef522fdebb'){throw 'Engine ZIP digest mismatch'}
+          $dest=Join-Path $env:RUNNER_TEMP 'source-build-engine-extracted'
+          [IO.Compression.ZipFile]::ExtractToDirectory($zip,$dest)
+          $exe=Join-Path $dest 'camoufox.exe'
+          if((Get-FileHash -Algorithm SHA256 -LiteralPath $exe).Hash.ToLowerInvariant() -ne 'c4a8adb899ecd80ffe4b1e55ebd9f4d54fd200dea4065965b02561beaf11e50e'){throw 'Executable digest mismatch'}
+          $env:LHM_TEST_MANIFEST=Join-Path $root 'clean508-unsigned-manifest.json'
+          $env:LHM_TEST_TREE=$dest
+          node -e "const fs=require('fs');const m=JSON.parse(fs.readFileSync(process.env.LHM_TEST_MANIFEST));const v=require('./src/engine/camoufoxPinnedTree').verifyPinnedTree(process.env.LHM_TEST_TREE,m,'ab3df58d4e089103386bd57ab6c9164d126c3745b70e5fe0cfcac85739900673');console.log(JSON.stringify(v))"
+          if($LASTEXITCODE -ne 0){throw 'Engine tree verification failed'}
+          "LHM_CAMOUFOX_EXECUTABLE=$exe" | Out-File $env:GITHUB_ENV -Encoding utf8 -Append
+          'LHM_CAMOUFOX_EXE_SHA256=c4a8adb899ecd80ffe4b1e55ebd9f4d54fd200dea4065965b02561beaf11e50e' | Out-File $env:GITHUB_ENV -Encoding utf8 -Append
+      - name: Test synthetic profile storage and crash recovery
+        shell: pwsh
+        timeout-minutes: 30
+        run: |
+          node stage0-measure/run-isolation.js
+          if($LASTEXITCODE -ne 0){throw 'Storage isolation or crash recovery failed'}
+          node tools/verify-stage0-isolation-ci.js
+          if($LASTEXITCODE -ne 0){throw 'Storage evidence invalid'}
+      - name: Upload synthetic storage report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: clean508-source-build-storage-report
+          path: stage0-measure-results/stage0-isolation-report.json
+          if-no-files-found: ignore
+          retention-days: 14
