@@ -38,4 +38,4 @@ The exact Source Code Form compiled to produce these binaries is preserved and v
 > License, v. 2.0. If a copy of the MPL was not distributed with this
 > file, You can obtain one at http://mozilla.org/MPL/2.0/.
 
-Recipients of this Executable Form may obtain the complete Corresponding Source Code Form (including the prepared build source archive `camoufox-156.0.1-beta.36-prepared-source.tar.zst`, Camoufox commit `{{CAMOUFOX_COMMIT}}`, and LHM patch `zz-lhm-localstorage-flush.patch`) from the source archive attached to this release once published. This draft is not public; recipient access and third-party source obligations require review before distribution.
+Recipients of this Executable Form may obtain the complete Corresponding Source Code Form (including the prepared build source archive `camoufox-156.0.1-beta.36-prepared-source.tar.zst`, Camoufox commit `{{CAMOUFOX_COMMIT}}`, and LHM patch `zz-lhm-localstorage-flush.patch`) from the source archive attached to this release once published. Before distribution, confirm recipient access and review third-party source obligations.
