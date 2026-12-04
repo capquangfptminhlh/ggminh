@@ -10,6 +10,10 @@ on:
         description: Test source-backed clean508 engine storage on disposable Windows
         type: boolean
         default: false
+      source_build_packaged_only:
+        description: Test source-backed PR134 installer and upgrade on disposable Windows
+        type: boolean
+        default: false
   pull_request:
     paths:
       - '.github/workflows/camoufox-upstream-smoke.yml'
@@ -32,7 +36,7 @@ concurrency:
 
 jobs:
   real-windows-camoufox:
-    if: ${{ !inputs.pr133_installed_only && !inputs.source_build_storage_only }}
+    if: ${{ !inputs.pr133_installed_only && !inputs.source_build_storage_only && !inputs.source_build_packaged_only }}
     runs-on: windows-latest
     timeout-minutes: 45
     steps:
@@ -159,7 +163,7 @@ jobs:
   # engine (camoufox-engine-build.yml). The engine is pinned by build run and
   # SHA-256; it is an UNSIGNED test build and is never packaged or published.
   patched-engine-storage:
-    if: ${{ !inputs.pr133_installed_only && !inputs.source_build_storage_only }}
+    if: ${{ !inputs.pr133_installed_only && !inputs.source_build_storage_only && !inputs.source_build_packaged_only }}
     runs-on: windows-latest
     timeout-minutes: 45
     permissions:
@@ -245,7 +249,7 @@ jobs:
           retention-days: 7
 
   exact-pr133-installed:
-    if: ${{ inputs.pr133_installed_only && !inputs.source_build_storage_only }}
+    if: ${{ inputs.pr133_installed_only && !inputs.source_build_storage_only && !inputs.source_build_packaged_only }}
     runs-on: windows-latest
     timeout-minutes: 45
     steps:
@@ -354,7 +358,7 @@ jobs:
           if($LASTEXITCODE -ne 0){throw 'Old-to-new upgrade acceptance failed'}
 
   source-build-storage:
-    if: ${{ inputs.source_build_storage_only && !inputs.pr133_installed_only }}
+    if: ${{ inputs.source_build_storage_only && !inputs.pr133_installed_only && !inputs.source_build_packaged_only }}
     runs-on: windows-latest
     timeout-minutes: 60
     steps:
@@ -424,3 +428,117 @@ jobs:
           path: stage0-measure-results/stage0-isolation-report.json
           if-no-files-found: ignore
           retention-days: 14
+
+  source-build-packaged:
+    if: ${{ inputs.source_build_packaged_only && !inputs.source_build_storage_only && !inputs.pr133_installed_only }}
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13.5'
+      - name: Verify PR and build provenance
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $ErrorActionPreference='Stop'
+          $pr=gh api "repos/$env:GITHUB_REPOSITORY/pulls/134" | ConvertFrom-Json
+          if($LASTEXITCODE -ne 0 -or $pr.head.sha -ne 'aabdcd596cc9151f9349b8ede713141138163338' -or $pr.base.sha -ne 'bb3c5d05ea32d446bee11d9654a2621eaead058b'){throw 'PR moved'}
+          $run=gh api "repos/$env:GITHUB_REPOSITORY/actions/runs/47260341353" | ConvertFrom-Json
+          if($LASTEXITCODE -ne 0 -or $run.conclusion -ne 'success' -or $run.head_sha -ne $pr.head.sha -or $run.path -ne '.github/workflows/windows-exe.yml'){throw 'Candidate build provenance mismatch'}
+          $old=gh api "repos/$env:GITHUB_REPOSITORY/actions/runs/45765365745" | ConvertFrom-Json
+          if($LASTEXITCODE -ne 0 -or $old.conclusion -ne 'success' -or $old.head_sha -ne $pr.base.sha -or $old.path -ne '.github/workflows/windows-exe.yml'){throw 'Baseline build provenance mismatch'}
+          $drive=Get-PSDrive -Name ([IO.Path]::GetPathRoot($env:RUNNER_TEMP).Substring(0,1))
+          if($drive.Free -lt 8GB){throw 'Insufficient space for CI fixtures'}
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - uses: actions/download-artifact@v4
+        with:
+          name: LHM-Ads-Browser-Windows-x64
+          run-id: '47260341353'
+          github-token: ${{ github.token }}
+          path: ${{ runner.temp }}/pr134-installer
+      - uses: actions/download-artifact@v4
+        with:
+          name: LHM-Release-Evidence-Windows
+          run-id: '47260341353'
+          github-token: ${{ github.token }}
+          path: ${{ runner.temp }}/pr134-evidence
+      - uses: actions/download-artifact@v4
+        with:
+          name: LHM-Ads-Browser-Windows-x64
+          run-id: '45765365745'
+          github-token: ${{ github.token }}
+          path: ${{ runner.temp }}/pr133-baseline
+      - uses: actions/download-artifact@v4
+        with:
+          name: LHM-Release-Evidence-Windows
+          run-id: '45765365745'
+          github-token: ${{ github.token }}
+          path: ${{ runner.temp }}/pr133-baseline-evidence
+      - uses: actions/download-artifact@v4
+        with:
+          name: camoufox-156.0.1-win.x86_64-lhm-clean508
+          run-id: '46153883672'
+          github-token: ${{ github.token }}
+          path: ${{ runner.temp }}/source-build-artifact
+      - uses: actions/download-artifact@v4
+        with:
+          name: camoufox-156.0.1-beta.36-win.x86_64-lhm-lsflush-UNVERIFIED
+          run-id: '44736873136'
+          github-token: ${{ github.token }}
+          path: ${{ runner.temp }}/old-original-artifact
+      - name: Verify installers and stage engine archives
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $ErrorActionPreference='Stop'
+          $new=@(Get-ChildItem "$env:RUNNER_TEMP/pr134-installer" -Filter '*.exe' -File -Recurse)
+          $newEv=@(Get-ChildItem "$env:RUNNER_TEMP/pr134-evidence" -Filter 'release-evidence.json' -File -Recurse)
+          $old=@(Get-ChildItem "$env:RUNNER_TEMP/pr133-baseline" -Filter '*.exe' -File -Recurse)
+          $oldEv=@(Get-ChildItem "$env:RUNNER_TEMP/pr133-baseline-evidence" -Filter 'release-evidence.json' -File -Recurse)
+          if($new.Count -ne 1 -or $newEv.Count -ne 1 -or $old.Count -ne 1 -or $oldEv.Count -ne 1){throw 'Missing or ambiguous installer artifacts'}
+          $e=Get-Content -Raw -LiteralPath $newEv[0].FullName | ConvertFrom-Json
+          if($e.build.runId -ne '47260341353' -or $e.build.windowsInstaller.name -ne $new[0].Name -or $e.build.windowsInstaller.bytes -ne $new[0].Length -or (Get-FileHash $new[0].FullName -Algorithm SHA256).Hash.ToLowerInvariant() -ne $e.build.windowsInstaller.sha256){throw 'Candidate installer mismatch'}
+          $merge=gh api "repos/$env:GITHUB_REPOSITORY/commits/$($e.build.commit)" | ConvertFrom-Json
+          if($LASTEXITCODE -ne 0 -or @($merge.parents).Count -ne 2 -or $merge.parents[0].sha -ne 'bb3c5d05ea32d446bee11d9654a2621eaead058b' -or $merge.parents[1].sha -ne 'aabdcd596cc9151f9349b8ede713141138163338'){throw 'Candidate merge parent mismatch'}
+          $oe=Get-Content -Raw -LiteralPath $oldEv[0].FullName | ConvertFrom-Json
+          if($oe.build.runId -ne '45765365745' -or $oe.build.commit -ne '9281e5204ab547706d3d99b723334bbc05677cda' -or $oe.build.windowsInstaller.bytes -ne $old[0].Length -or (Get-FileHash $old[0].FullName -Algorithm SHA256).Hash.ToLowerInvariant() -ne $oe.build.windowsInstaller.sha256){throw 'Baseline installer mismatch'}
+          $candidate=Join-Path $env:RUNNER_TEMP 'source-build-artifact/camoufox-156.0.1-win.x86_64-lhm-clean508.zip'
+          if((Get-FileHash -LiteralPath $candidate -Algorithm SHA256).Hash.ToLowerInvariant() -ne '2d1d7713797dfeca01533a098a1d00ad312bb3d73697ca5f110381ef522fdebb'){throw 'Candidate engine mismatch'}
+          $z=@(Get-ChildItem "$env:RUNNER_TEMP/old-original-artifact" -Filter '*.zip' -File -Recurse)
+          if($z.Count -ne 1 -or (Get-FileHash $z[0].FullName -Algorithm SHA256).Hash.ToLowerInvariant() -ne 'c0837412fa7c1943c21806d9949994384603be7bf07a6630375190171d23eeee'){throw 'Original engine mismatch'}
+          $original=Join-Path $env:RUNNER_TEMP 'old-original-engine';$tree=Join-Path $env:RUNNER_TEMP 'old-clean508-tree';$oldZip=Join-Path $env:RUNNER_TEMP 'old-clean508.zip'
+          [IO.Compression.ZipFile]::ExtractToDirectory($z[0].FullName,$original)
+          node tools/ci-font-review-tree.js $original $tree
+          if($LASTEXITCODE -ne 0){throw 'Old engine tree mismatch'}
+          python tools/ci_clean508_zip.py $tree $oldZip
+          if($LASTEXITCODE -ne 0){throw 'Old engine ZIP mismatch'}
+          "LHM_PINNED_ENGINE=$candidate" | Out-File $env:GITHUB_ENV -Encoding utf8 -Append
+          "LHM_OLD_ENGINE=$oldZip" | Out-File $env:GITHUB_ENV -Encoding utf8 -Append
+          "LHM_CANDIDATE_INSTALLER=$($new[0].FullName)" | Out-File $env:GITHUB_ENV -Encoding utf8 -Append
+          "LHM_BASELINE_INSTALLER=$($old[0].FullName)" | Out-File $env:GITHUB_ENV -Encoding utf8 -Append
+      - name: Install candidate into disposable directory
+        shell: pwsh
+        run: |
+          $dir=Join-Path $env:RUNNER_TEMP 'pr134-installed-app'
+          $p=Start-Process -FilePath $env:LHM_CANDIDATE_INSTALLER -ArgumentList @('/S',('/D='+$dir)) -Wait -PassThru -WindowStyle Hidden
+          if($p.ExitCode -ne 0){throw 'Candidate install failed'}
+          $exe=Join-Path $dir 'LHM Ads Browser.exe'
+          if(-not (Test-Path -LiteralPath $exe -PathType Leaf)){throw 'Candidate exe missing'}
+          "LHM_PACKAGED_EXE=$exe" | Out-File $env:GITHUB_ENV -Encoding utf8 -Append
+      - name: Test installed candidate and source-backed engine
+        shell: pwsh
+        run: |
+          node tools/test-pr134-packaged.js
+          if($LASTEXITCODE -ne 0){throw 'Candidate packaged test failed'}
+      - name: Test upgrade preserving old engine and synthetic profile
+        shell: pwsh
+        run: |
+          node tools/test-pr134-upgrade.js
+          if($LASTEXITCODE -ne 0){throw 'Candidate upgrade test failed'}
