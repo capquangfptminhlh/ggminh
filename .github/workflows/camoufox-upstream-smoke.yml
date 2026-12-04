@@ -18,6 +18,10 @@ on:
         description: Prepare a private draft release with verified source and engine assets
         type: boolean
         default: false
+      source_evidence_verify_only:
+        description: Verify an existing source evidence draft and its exact asset digests
+        type: boolean
+        default: false
   pull_request:
     paths:
       - '.github/workflows/camoufox-upstream-smoke.yml'
@@ -40,7 +44,7 @@ concurrency:
 
 jobs:
   real-windows-camoufox:
-    if: ${{ !inputs.pr133_installed_only && !inputs.source_build_storage_only && !inputs.source_build_packaged_only && !inputs.source_evidence_draft_only && !inputs.source_evidence_draft_only }}
+    if: ${{ !inputs.pr133_installed_only && !inputs.source_build_storage_only && !inputs.source_build_packaged_only && !inputs.source_evidence_draft_only && !inputs.source_evidence_draft_only && !inputs.source_evidence_verify_only }}
     runs-on: windows-latest
     timeout-minutes: 45
     steps:
@@ -167,7 +171,7 @@ jobs:
   # engine (camoufox-engine-build.yml). The engine is pinned by build run and
   # SHA-256; it is an UNSIGNED test build and is never packaged or published.
   patched-engine-storage:
-    if: ${{ !inputs.pr133_installed_only && !inputs.source_build_storage_only && !inputs.source_build_packaged_only && !inputs.source_evidence_draft_only && !inputs.source_evidence_draft_only }}
+    if: ${{ !inputs.pr133_installed_only && !inputs.source_build_storage_only && !inputs.source_build_packaged_only && !inputs.source_evidence_draft_only && !inputs.source_evidence_draft_only && !inputs.source_evidence_verify_only }}
     runs-on: windows-latest
     timeout-minutes: 45
     permissions:
@@ -253,7 +257,7 @@ jobs:
           retention-days: 7
 
   exact-pr133-installed:
-    if: ${{ inputs.pr133_installed_only && !inputs.source_build_storage_only && !inputs.source_build_packaged_only && !inputs.source_evidence_draft_only }}
+    if: ${{ inputs.pr133_installed_only && !inputs.source_build_storage_only && !inputs.source_build_packaged_only && !inputs.source_evidence_draft_only && !inputs.source_evidence_verify_only }}
     runs-on: windows-latest
     timeout-minutes: 45
     steps:
@@ -362,7 +366,7 @@ jobs:
           if($LASTEXITCODE -ne 0){throw 'Old-to-new upgrade acceptance failed'}
 
   source-build-storage:
-    if: ${{ inputs.source_build_storage_only && !inputs.pr133_installed_only && !inputs.source_build_packaged_only && !inputs.source_evidence_draft_only }}
+    if: ${{ inputs.source_build_storage_only && !inputs.pr133_installed_only && !inputs.source_build_packaged_only && !inputs.source_evidence_draft_only && !inputs.source_evidence_verify_only }}
     runs-on: windows-latest
     timeout-minutes: 60
     steps:
@@ -434,7 +438,7 @@ jobs:
           retention-days: 14
 
   source-build-packaged:
-    if: ${{ inputs.source_build_packaged_only && !inputs.source_build_storage_only && !inputs.pr133_installed_only && !inputs.source_evidence_draft_only }}
+    if: ${{ inputs.source_build_packaged_only && !inputs.source_build_storage_only && !inputs.pr133_installed_only && !inputs.source_evidence_draft_only && !inputs.source_evidence_verify_only }}
     runs-on: windows-latest
     timeout-minutes: 60
     steps:
@@ -548,7 +552,7 @@ jobs:
           if($LASTEXITCODE -ne 0){throw 'Candidate upgrade test failed'}
 
   source-evidence-draft:
-    if: ${{ inputs.source_evidence_draft_only && !inputs.source_build_packaged_only && !inputs.source_build_storage_only && !inputs.pr133_installed_only }}
+    if: ${{ inputs.source_evidence_draft_only && !inputs.source_build_packaged_only && !inputs.source_build_storage_only && !inputs.pr133_installed_only && !inputs.source_evidence_verify_only }}
     runs-on: ubuntu-latest
     timeout-minutes: 40
     permissions:
@@ -613,4 +617,34 @@ jobs:
             --repo "$GITHUB_REPOSITORY" --target d9023904b63d86f6800d27289d201702361e19c4 \
             --title 'Camoufox 156.0.1 source-backed — DRAFT' \
             --notes-file RELEASE-NOTES.md --draft --prerelease
-          gh api "repos/$GITHUB_REPOSITORY/releases/tags/camoufox-source-backed-156.0.1-d902390" --jq '{draft,prerelease,tag_name,assets:[.assets[]|{name,size,state,digest}]}'
+          gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq '.[] | select(.tag_name=="camoufox-source-backed-156.0.1-d902390") | {draft,prerelease,tag_name,assets:[.assets[]|{name,size,state,digest}]}'
+
+  source-evidence-verify:
+    if: ${{ inputs.source_evidence_verify_only && !inputs.source_evidence_draft_only && !inputs.source_build_packaged_only && !inputs.source_build_storage_only && !inputs.pr133_installed_only }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Verify draft assets by release ID
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh api "repos/$GITHUB_REPOSITORY/releases/468670929" > "$RUNNER_TEMP/source-draft.json"
+          node - "$RUNNER_TEMP/source-draft.json" <<'NODE'
+          const fs=require('fs');
+          const r=JSON.parse(fs.readFileSync(process.argv[2],'utf8'));
+          const expected={
+            'camoufox-156.0.1-beta.36-prepared-source.tar.zst':['8a1c6a55115b255202d4c2e87818f61129fbd37799ad8c792b9b3ddc6dd8b0a6',946668160],
+            'camoufox-156.0.1-win.x86_64-lhm-clean508.zip':['2d1d7713797dfeca01533a098a1d00ad312bb3d73697ca5f110381ef522fdebb',435748502],
+            'camoufox-source-and-notices.zip':['88d3589b3ba7ba52001fd969599c6f76e2e393c8f33f651a519604408a94f59e',8826057],
+            'SHA256SUMS.txt':['3b989ae63886157e511df97d8a1b1818937d190cf0f5d534a9a9764a628602a4',324]
+          };
+          if(!r.draft||!r.prerelease||r.tag_name!=='camoufox-source-backed-156.0.1-d902390'||r.target_commitish!=='d9023904b63d86f6800d27289d201702361e19c4')throw Error('Unexpected release identity or publication state');
+          if(r.assets.length!==Object.keys(expected).length)throw Error('Unexpected asset count');
+          for(const [name,[sha,size]] of Object.entries(expected)){
+            const matches=r.assets.filter(a=>a.name===name);
+            if(matches.length!==1||matches[0].state!=='uploaded'||matches[0].digest!=='sha256:'+sha||matches[0].size!==size)throw Error('Asset mismatch: '+name);
+          }
+          console.log(JSON.stringify({result:'PASS',draft:r.draft,prerelease:r.prerelease,tag:r.tag_name,assets:r.assets.length,scope:'DRAFT_ASSET_IDENTITY_ONLY'}));
+          NODE
