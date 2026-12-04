@@ -24,7 +24,8 @@ function commonChecks({report,commitSha,exeSha256}){
  assert.equal(report.branchHead,commitSha,'CI commit mismatch');
  assert.equal(report.engine?.sha256,exeSha256.toLowerCase(),'Engine digest mismatch');
  const knownExe='1f1df2f8a2681d45dc2b37d24b75f45fc294ca0bb84f7f0dfdb987bc399cd331';
- if(exeSha256.toLowerCase()===knownExe){
+ const sourceExe='c4a8adb899ecd80ffe4b1e55ebd9f4d54fd200dea4065965b02561beaf11e50e';
+ if([knownExe,sourceExe].includes(exeSha256.toLowerCase())){
   const expectedPrefs=require('../src/engine/camoufoxDurability').preferencesForEngine(exeSha256,report.engine?.manifestPayloadSha256);
   assert.ok(Object.keys(expectedPrefs).length,'Patched engine content mismatch');
   assert.deepEqual(report.engine?.requestedDurabilityPreferences,expectedPrefs,'Patched engine durability settings mismatch');

@@ -353,9 +353,11 @@ function engineVersion(realPath){
 }
 function verifiedDiagnosticPayload(realPath,exeSha){
  const expectedExe='1f1df2f8a2681d45dc2b37d24b75f45fc294ca0bb84f7f0dfdb987bc399cd331';
- if(exeSha!==expectedExe)return null;
+ const sourceExe='c4a8adb899ecd80ffe4b1e55ebd9f4d54fd200dea4065965b02561beaf11e50e';
+ if(exeSha!==expectedExe&&exeSha!==sourceExe)return null;
  const manager=require('../src/engine/bundledEngineManager');
- const manifest=require('../tools/camoufox-engine/records/camoufox-156.0.1-beta.36-lhm-lsflush.unsigned-manifest.json');
+ const manifest=exeSha===sourceExe?require('../tools/camoufox-engine/records/camoufox-clean508-source-build.unsigned-manifest.json'):
+  require('../tools/camoufox-engine/records/camoufox-156.0.1-beta.36-lhm-lsflush.unsigned-manifest.json');
  const root=path.dirname(realPath);
  assert.deepEqual(manager.listFiles(root),manifest.files.map(f=>f.path).sort(),'Diagnostic engine file list mismatch');
  for(const f of manifest.files){

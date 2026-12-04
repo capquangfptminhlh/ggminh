@@ -26,6 +26,11 @@ assert.throws(()=>verifyStorageReport({report:patchedReport,commitSha:sha,exeSha
 assert.equal(verifyStorageReport({report:{...patchedReport,engine:{...patchedReport.engine,
  manifestPayloadSha256:'c0595098721d0ca47e88e62a7cce7752b7e7ce8b5f421e7cfc4e4fcc5d6f19be',
  requestedDurabilityPreferences:{'dom.storage.flush_timeout_ms':0}}},commitSha:sha,exeSha256:patched}).result,'PASS_STORAGE_ONLY');
+const sourceExe='c4a8adb899ecd80ffe4b1e55ebd9f4d54fd200dea4065965b02561beaf11e50e';
+const sourcePayload='ab3df58d4e089103386bd57ab6c9164d126c3745b70e5fe0cfcac85739900673';
+const sourceReport={...report,engine:{sha256:sourceExe,manifestPayloadSha256:sourcePayload}};
+assert.throws(()=>verifyStorageReport({report:sourceReport,commitSha:sha,exeSha256:sourceExe}),/durability settings mismatch/);
+assert.equal(verifyStorageReport({report:{...sourceReport,engine:{...sourceReport.engine,requestedDurabilityPreferences:{'dom.storage.flush_timeout_ms':0}}},commitSha:sha,exeSha256:sourceExe}).result,'PASS_STORAGE_ONLY');
 assert.throws(()=>verifyStorageReport({report:{...report,branchHead:'c'.repeat(40)},commitSha:sha,exeSha256:digest}),/commit/i);
 assert.throws(()=>verifyStorageReport({report:{...report,conditions:{...conditions,concurrentCrossWrite:{status:'NOT_RUN'}}},commitSha:sha,exeSha256:digest}),/concurrentCrossWrite/);
 assert.throws(()=>verifyStorageReport({report:{...report,network:{...report.network,dns:'PASS'}},commitSha:sha,exeSha256:digest}),/network/i);
