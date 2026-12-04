@@ -623,7 +623,8 @@ jobs:
     if: ${{ inputs.source_evidence_verify_only && !inputs.source_evidence_draft_only && !inputs.source_build_packaged_only && !inputs.source_build_storage_only && !inputs.pr133_installed_only }}
     runs-on: ubuntu-latest
     permissions:
-      contents: read
+      # GitHub requires write permission to read draft release metadata.
+      contents: write
     steps:
       - name: Verify draft assets by release ID
         env:
