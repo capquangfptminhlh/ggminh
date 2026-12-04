@@ -86,6 +86,7 @@ jobs:
         working-directory: camoufox
         run: |
           test "$(git rev-parse HEAD)" = "$CAMOUFOX_COMMIT"
+          python3 ../lhm/tools/camoufox-engine/test-source-notice.py
           mkdir -p patches/lhm
           cp -v ../lhm/tools/camoufox-engine/patches/*.patch patches/lhm/
           sha256sum patches/lhm/*.patch | tee ../patches.sha256
