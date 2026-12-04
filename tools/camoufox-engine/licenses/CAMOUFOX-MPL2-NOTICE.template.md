@@ -15,7 +15,7 @@ The exact Source Code Form compiled to produce these binaries is preserved and v
   - Repository Commit: `{{LHM_COMMIT}}`
   - Patch (`zz-lhm-localstorage-flush.patch`) SHA-256: `{{LHM_PATCH_SHA256}}`
 - **Exact Prepared Build Source Tree Archive (compiled by CI):**
-  - Artifact: `camoufox-156.0.1-prepared-source.tar.zst`
+  - Artifact: `camoufox-156.0.1-beta.36-prepared-source.tar.zst`
   - Archive SHA-256: `{{PREPARED_SOURCE_SHA256}}`
   - Modified files included in `source/`:
     - `dom/localstorage/ActorsParent.cpp` SHA-256: `{{ACTORS_PARENT_SHA256}}`
@@ -38,4 +38,4 @@ The exact Source Code Form compiled to produce these binaries is preserved and v
 > License, v. 2.0. If a copy of the MPL was not distributed with this
 > file, You can obtain one at http://mozilla.org/MPL/2.0/.
 
-Recipients of this Executable Form may obtain the complete Corresponding Source Code Form (including the prepared build source archive `camoufox-156.0.1-prepared-source.tar.zst`, Camoufox commit `{{CAMOUFOX_COMMIT}}`, and LHM patch `zz-lhm-localstorage-flush.patch`) from the public repository `https://github.com/capquangfptminhlh/ggminh` and the CI build artifacts listed above at no charge beyond distribution cost.
+Recipients of this Executable Form may obtain the complete Corresponding Source Code Form (including the prepared build source archive `camoufox-156.0.1-beta.36-prepared-source.tar.zst`, Camoufox commit `{{CAMOUFOX_COMMIT}}`, and LHM patch `zz-lhm-localstorage-flush.patch`) from the source archive attached to this release once published. This draft is not public; recipient access and third-party source obligations require review before distribution.
