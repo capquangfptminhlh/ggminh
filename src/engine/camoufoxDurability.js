@@ -8,11 +8,14 @@ const PATCHED_PAYLOADS=new Set([
  '0f8f588788079b9459bcaa0a4b56fbfcb3fdd50e012d7a14a583cd446ade769d',
  '9d8ed736963623977b9b56d9f6633e51b90edf33c97acce528552b57f0d825d4'
 ]);
+const SOURCE_BUILD_SHA256='c4a8adb899ecd80ffe4b1e55ebd9f4d54fd200dea4065965b02561beaf11e50e';
+const SOURCE_BUILD_PAYLOAD='ab3df58d4e089103386bd57ab6c9164d126c3745b70e5fe0cfcac85739900673';
 const BEGIN='// LHM_MANAGED_CAMOUFOX_DURABILITY_BEGIN';
 const END='// LHM_MANAGED_CAMOUFOX_DURABILITY_END';
 function preferencesForEngine(sha256,payloadSha256){
- return typeof sha256==='string'&&sha256.toLowerCase()===PATCHED_SHA256&&
-  typeof payloadSha256==='string'&&PATCHED_PAYLOADS.has(payloadSha256.toLowerCase())
+ return typeof sha256==='string'&&typeof payloadSha256==='string'&&
+  ((sha256.toLowerCase()===PATCHED_SHA256&&PATCHED_PAYLOADS.has(payloadSha256.toLowerCase()))||
+   (sha256.toLowerCase()===SOURCE_BUILD_SHA256&&payloadSha256.toLowerCase()===SOURCE_BUILD_PAYLOAD))
   ?{'dom.storage.flush_timeout_ms':0}:{};
 }
 function applyCamoufoxDurability(profileDir,sha256,payloadSha256){

@@ -6,7 +6,7 @@
  "files": [
   {
    "path": "AccessibleMarshal.dll",
-   "sha256": "4342ee3c4064938ffb0878348f1b717a64c04633e6216746ceda8d9b93126212",
+   "sha256": "14f7e89d0a2ccbd0d897bb7893171154855840e36ffcbcfb40a5164de459a31b",
    "bytes": 20480
   },
   {
@@ -16,7 +16,7 @@
   },
   {
    "path": "InstallationDirLayout.dll",
-   "sha256": "041bcd948cf6cebe1b38bf1308347cd675e5c3293d9b77f6b09013ee14f9ef4b",
+   "sha256": "46b76a88ea45e2241b046199bfbabdaefa5d92c2744ba7f0294ca5582c298f8f",
    "bytes": 9728
   },
   {
@@ -61,7 +61,7 @@
   },
   {
    "path": "application.ini",
-   "sha256": "45543c60fd1062ee242dc94dbd2092df5ab90a99f2a5be004ef7c1621265443b",
+   "sha256": "ff5c43c5c329a79bf8153de5747aed9d6636308bd368842419c9a39d60c58bb7",
    "bytes": 504
   },
   {
@@ -111,7 +111,7 @@
   },
   {
    "path": "camoufox.exe",
-   "sha256": "1f1df2f8a2681d45dc2b37d24b75f45fc294ca0bb84f7f0dfdb987bc399cd331",
+   "sha256": "c4a8adb899ecd80ffe4b1e55ebd9f4d54fd200dea4065965b02561beaf11e50e",
    "bytes": 1209856
   },
   {
@@ -136,7 +136,7 @@
   },
   {
    "path": "desktop-launcher/desktop-launcher.exe",
-   "sha256": "79e6bb94ebb9e552947d8f5c777d342354c844996d3020111c0eee7748dc9e1a",
+   "sha256": "505aa30d3128e9d07036fc03861138dd1483f5ae423a8b64881f5348643cfa33",
    "bytes": 442368
   },
   {
@@ -2696,17 +2696,17 @@
   },
   {
    "path": "freebl3.dll",
-   "sha256": "415754eb74861ee7aa5680b31adc5bf581029f969c5e9ed1defe81f38b14a542",
+   "sha256": "cd73d436440580f400cb3cd38278ebc0f3ba4d1b5bbb43b4637789cb374503e9",
    "bytes": 1206784
   },
   {
    "path": "gkcodecs.dll",
-   "sha256": "4b288b234b02266719bd0627dbb172a3f17c6aa1fd4af9e42c355e83d955b92f",
+   "sha256": "930c681197e4a577630020edbefe564c31c6fd3051b853c4508efd974e17446a",
    "bytes": 11427328
   },
   {
    "path": "gmp-clearkey/0.1/clearkey.dll",
-   "sha256": "5f37692e1a011e60dd58da0c4ac6b8e3a5d6d89ca54c3a54a3b7f1aac34d71f9",
+   "sha256": "a622d55ee664a07311ee442a82f1bfafd454884d0b2a82768776bb3d9a8771bb",
    "bytes": 108544
   },
   {
@@ -2716,22 +2716,22 @@
   },
   {
    "path": "installation_dir_layout/versioned/InstallationDirLayout.dll",
-   "sha256": "555efa9295180af763774526d10c93aa1c56936cb27a56e0e7f850c2405b9b74",
+   "sha256": "dd4b3d73d4efc57d05462ccebfe859ab2adf42bbcfa8e927a66ad4e4e9f8b53d",
    "bytes": 9728
   },
   {
    "path": "lgpllibs.dll",
-   "sha256": "2b81e28c606f6ad2adbc891e043fca0e9535ea20943a6a7a3281789d50164e5b",
+   "sha256": "2d01df815ebc51d914a0154c1ad5dd3dafffd1e613d23045326fa5dd12ffc1e8",
    "bytes": 166400
   },
   {
    "path": "libEGL.dll",
-   "sha256": "852cfbbfb61a8a78584dd56e1b6b07545cac338988efdf5110eb8a3616c6dd8b",
+   "sha256": "7eec930c5e3bdc694092a3225af5e8472860851a6ed1ac0c6ed38ba8d005e038",
    "bytes": 52224
   },
   {
    "path": "libGLESv2.dll",
-   "sha256": "ed690d887e73ead5dc73e14cf14fa107b7dc74b480f04cfe13f15d1790583db7",
+   "sha256": "eb534edfee7aee7b6fcc37aab8cf906846f692e4436164eb6cbeb334745c1dd7",
    "bytes": 4869632
   },
   {
@@ -2741,22 +2741,22 @@
   },
   {
    "path": "mozavcodec.dll",
-   "sha256": "bed4a05f51d8e262cf9443bc1c27f31572e668a2f696a1344f231f9f8b580429",
+   "sha256": "8f0132542633c7e34a4a7c92773ce8f9d450a3a1dc4ad749034a19d95514c643",
    "bytes": 4577792
   },
   {
    "path": "mozavutil.dll",
-   "sha256": "f6aea3cc8f6ed426cb7cc25516d67191b63c6f2688bece5881dc8ce68c8c6de2",
+   "sha256": "8d5fdaeb3a1b6776ab6e9ef4d3d5f9455631337668661a612f943c36d830cfec",
    "bytes": 610304
   },
   {
    "path": "mozglue.dll",
-   "sha256": "5591adf4e274ef2a3a2434cdc743bc0740063f805fd99584494fa1399b64ab93",
+   "sha256": "5fae54b004d1401ae4b8cfc8482e1b2e0fbf9b2eb72713586abd3faac917b828",
    "bytes": 662016
   },
   {
    "path": "mozinference.dll",
-   "sha256": "f45052b324f8c2178e753b4d65df5c95fe72a0a918d91475c14d42178fc2a706",
+   "sha256": "c30b2e8712d0f9ea3b6f34c4e232bcce2e1302084623abb315df3ed5c9e56324",
    "bytes": 3154432
   },
   {
@@ -2786,23 +2786,23 @@
   },
   {
    "path": "nmhproxy.exe",
-   "sha256": "a1601050a9f81bb8de5ccadd8e60ccd9aa1ce82c4d89c481e1fd54ccc507d9a2",
-   "bytes": 651264
+   "sha256": "4731cc288fcaf3ccda1be35261bbb365e80094e1a5cee5077856246da5475a27",
+   "bytes": 654848
   },
   {
    "path": "notificationserver.dll",
-   "sha256": "2e5a057bca9c43067bdba2a17af09497c54b0d94c261aa592c0fcb0487485e36",
+   "sha256": "2b49cf3af097c0d56fd28e3eb387ff604c13e067d32000e63aa134c91b93b0b3",
    "bytes": 62976
   },
   {
    "path": "nss3.dll",
-   "sha256": "13ead6ff07205503b14b1ddbeebcfeb8cd2b5d4fb3d88a735ba7f9d56644801d",
+   "sha256": "4e38abf0f8847649d1133579b0dc4d3d0640bdea990fbba4f6ed6c660be1650d",
    "bytes": 2963456
   },
   {
    "path": "omni.ja",
-   "sha256": "d2a6fb7dd2d6a4f3c2dc7a24eac8b6f9c3873c3bc3cfa31c655edffbbfabb5cb",
-   "bytes": 68074124
+   "sha256": "8c350332d5510283ad0d1f61c2a8929a314ac6394923be7312855eb82dd13e71",
+   "bytes": 68074125
   },
   {
    "path": "onnxruntime.dll",
@@ -2811,12 +2811,12 @@
   },
   {
    "path": "platform.ini",
-   "sha256": "167001289d77ab27d17da77c2acd62c07c1d45df4427031bb8cf25f42ce7e300",
+   "sha256": "fc0ab10015082601682ddf5424961d78b4d60ff7eeaf007f41aacd1b1e5ae6bf",
    "bytes": 102
   },
   {
    "path": "plugin-container.exe",
-   "sha256": "eb31f4acf126d6eaecd2eb72910970e273e9ff9e0561f7a96748707dd7b4ae18",
+   "sha256": "f34d5fdd8fb71f77594569dcb2bee456813d0accfd6fec943fc2e81401e74048",
    "bytes": 194560
   },
   {
@@ -2831,7 +2831,7 @@
   },
   {
    "path": "private_browsing.exe",
-   "sha256": "736951f2e6b7051dc8da1c3f36828dbfd337c2e835d061bbbd3574c4b53eb9f3",
+   "sha256": "22ea84cbb185b7e8908da507a398e268dc19826473ad95eee1684f3dbc08a681",
    "bytes": 36864
   },
   {
@@ -2846,7 +2846,7 @@
   },
   {
    "path": "softokn3.dll",
-   "sha256": "cef0682805a245eab5964ec680f2088c2054315a0b676cd48e41fc5ef60b9cf0",
+   "sha256": "e3747e926d416430b02085db097bc5558c3abacfdd5be1dcf303b8d9385fb197",
    "bytes": 325632
   },
   {
@@ -2871,8 +2871,8 @@
   },
   {
    "path": "xul.dll",
-   "sha256": "1efd55318a9f2412a8a36e3407d621cb15ea613ad8087f31426568aed1030b6e",
-   "bytes": 180977664
+   "sha256": "015defd7b808a3e984fb9e41b46b623528831352c60b3537c5164f1dfaca971a",
+   "bytes": 181002240
   }
  ]
 }
