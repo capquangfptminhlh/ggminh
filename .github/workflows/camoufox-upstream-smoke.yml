@@ -14,6 +14,10 @@ on:
         description: Test source-backed PR134 installer and upgrade on disposable Windows
         type: boolean
         default: false
+      source_evidence_draft_only:
+        description: Prepare a private draft release with verified source and engine assets
+        type: boolean
+        default: false
   pull_request:
     paths:
       - '.github/workflows/camoufox-upstream-smoke.yml'
@@ -36,7 +40,7 @@ concurrency:
 
 jobs:
   real-windows-camoufox:
-    if: ${{ !inputs.pr133_installed_only && !inputs.source_build_storage_only && !inputs.source_build_packaged_only }}
+    if: ${{ !inputs.pr133_installed_only && !inputs.source_build_storage_only && !inputs.source_build_packaged_only && !inputs.source_evidence_draft_only && !inputs.source_evidence_draft_only }}
     runs-on: windows-latest
     timeout-minutes: 45
     steps:
@@ -163,7 +167,7 @@ jobs:
   # engine (camoufox-engine-build.yml). The engine is pinned by build run and
   # SHA-256; it is an UNSIGNED test build and is never packaged or published.
   patched-engine-storage:
-    if: ${{ !inputs.pr133_installed_only && !inputs.source_build_storage_only && !inputs.source_build_packaged_only }}
+    if: ${{ !inputs.pr133_installed_only && !inputs.source_build_storage_only && !inputs.source_build_packaged_only && !inputs.source_evidence_draft_only && !inputs.source_evidence_draft_only }}
     runs-on: windows-latest
     timeout-minutes: 45
     permissions:
@@ -249,7 +253,7 @@ jobs:
           retention-days: 7
 
   exact-pr133-installed:
-    if: ${{ inputs.pr133_installed_only && !inputs.source_build_storage_only && !inputs.source_build_packaged_only }}
+    if: ${{ inputs.pr133_installed_only && !inputs.source_build_storage_only && !inputs.source_build_packaged_only && !inputs.source_evidence_draft_only }}
     runs-on: windows-latest
     timeout-minutes: 45
     steps:
@@ -358,7 +362,7 @@ jobs:
           if($LASTEXITCODE -ne 0){throw 'Old-to-new upgrade acceptance failed'}
 
   source-build-storage:
-    if: ${{ inputs.source_build_storage_only && !inputs.pr133_installed_only && !inputs.source_build_packaged_only }}
+    if: ${{ inputs.source_build_storage_only && !inputs.pr133_installed_only && !inputs.source_build_packaged_only && !inputs.source_evidence_draft_only }}
     runs-on: windows-latest
     timeout-minutes: 60
     steps:
@@ -430,7 +434,7 @@ jobs:
           retention-days: 14
 
   source-build-packaged:
-    if: ${{ inputs.source_build_packaged_only && !inputs.source_build_storage_only && !inputs.pr133_installed_only }}
+    if: ${{ inputs.source_build_packaged_only && !inputs.source_build_storage_only && !inputs.pr133_installed_only && !inputs.source_evidence_draft_only }}
     runs-on: windows-latest
     timeout-minutes: 60
     steps:
@@ -542,3 +546,71 @@ jobs:
         run: |
           node tools/test-pr134-upgrade.js
           if($LASTEXITCODE -ne 0){throw 'Candidate upgrade test failed'}
+
+  source-evidence-draft:
+    if: ${{ inputs.source_evidence_draft_only && !inputs.source_build_packaged_only && !inputs.source_build_storage_only && !inputs.pr133_installed_only }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    permissions:
+      actions: read
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify source build and acceptance provenance
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/46153883672" --jq '[.conclusion,.head_sha,.path]|join(" ")')" = 'success d9023904b63d86f6800d27289d201702361e19c4 .github/workflows/camoufox-engine-build.yml'
+          test "$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/47260728774" --jq '.conclusion')" = success
+          test "$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/47261454321" --jq '.conclusion')" = success
+          test "$(gh api "repos/$GITHUB_REPOSITORY/pulls/134" --jq '.head.sha')" = aabdcd596cc9151f9349b8ede713141138163338
+          if gh release view camoufox-source-backed-156.0.1-d902390 --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo 'Draft already exists: inspect it instead of overwriting.' >&2; exit 1
+          fi
+      - uses: actions/download-artifact@v4
+        with:
+          name: camoufox-156.0.1-win.x86_64-lhm-clean508
+          run-id: '46153883672'
+          github-token: ${{ github.token }}
+          path: ${{ runner.temp }}/source-build-engine
+      - uses: actions/download-artifact@v4
+        with:
+          name: camoufox-156.0.1-win.x86_64-lhm-clean508-source
+          run-id: '46153883672'
+          github-token: ${{ github.token }}
+          path: ${{ runner.temp }}/source-build-source
+      - name: Validate and prepare draft assets
+        run: |
+          set -euo pipefail
+          mkdir "$RUNNER_TEMP/release-candidate"
+          source="$RUNNER_TEMP/source-build-source/camoufox-156.0.1-beta.36-prepared-source.tar.zst"
+          engine="$RUNNER_TEMP/source-build-engine/camoufox-156.0.1-win.x86_64-lhm-clean508.zip"
+          echo '8a1c6a55115b255202d4c2e87818f61129fbd37799ad8c792b9b3ddc6dd8b0a6  '"$source" | sha256sum --check --status
+          echo '2d1d7713797dfeca01533a098a1d00ad312bb3d73697ca5f110381ef522fdebb  '"$engine" | sha256sum --check --status
+          test -f "$RUNNER_TEMP/source-build-engine/distribution-licenses/CAMOUFOX-MPL2-NOTICE.md"
+          test -f "$RUNNER_TEMP/source-build-engine/clean508-unsigned-manifest.json"
+          (cd "$RUNNER_TEMP/source-build-engine" && zip -qr "$RUNNER_TEMP/release-candidate/camoufox-source-and-notices.zip" distribution-licenses source BUILD-INFO.txt clean508-unsigned-manifest.json SHA256SUMS)
+          cp "$source" "$engine" "$RUNNER_TEMP/release-candidate/"
+          (cd "$RUNNER_TEMP/release-candidate" && sha256sum camoufox-156.0.1-beta.36-prepared-source.tar.zst camoufox-156.0.1-win.x86_64-lhm-clean508.zip camoufox-source-and-notices.zip > SHA256SUMS.txt)
+          cat > "$RUNNER_TEMP/release-candidate/RELEASE-NOTES.md" <<'NOTES'
+          DRAFT ONLY. Not a customer release.
+
+          Camoufox 156.0.1 clean-508 build and the prepared source snapshot from CI run 46153883672. Files are unsigned. This draft is for source and distribution review; CI artifacts expire. The app must import the separately supplied engine.
+
+          Synthetic Windows CI tested storage and upgrade; immediate force-kill at 0 ms did not preserve the latest localStorage write in two samples. No power-loss guarantee, network leak assessment, independent clean-PC acceptance or commercial release approval is claimed. Third-party licensing and stable public source access require final review before any publication.
+          NOTES
+      - name: Create private draft release and upload verified assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/release-candidate"
+          gh release create camoufox-source-backed-156.0.1-d902390 \
+            camoufox-156.0.1-beta.36-prepared-source.tar.zst \
+            camoufox-156.0.1-win.x86_64-lhm-clean508.zip \
+            camoufox-source-and-notices.zip SHA256SUMS.txt \
+            --repo "$GITHUB_REPOSITORY" --target d9023904b63d86f6800d27289d201702361e19c4 \
+            --title 'Camoufox 156.0.1 source-backed — DRAFT' \
+            --notes-file RELEASE-NOTES.md --draft --prerelease
+          gh api "repos/$GITHUB_REPOSITORY/releases/tags/camoufox-source-backed-156.0.1-d902390" --jq '{draft,prerelease,tag_name,assets:[.assets[]|{name,size,state,digest}]}'
