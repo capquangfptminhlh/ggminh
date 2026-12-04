@@ -1668,7 +1668,7 @@ app.whenReady().then(async () => {
       if(!status.valid)throw Error('Không thể kiểm tra engine Camoufox: '+status.reason);
     }:null,
     capabilityResolver:({engineVersion,engineSha256})=>app.isPackaged&&pinnedCamoufox&&
-      engineVersion==='156.0.1'&&engineSha256==='1f1df2f8a2681d45dc2b37d24b75f45fc294ca0bb84f7f0dfdb987bc399cd331'
+      engineVersion==='156.0.1'&&engineSha256==='c4a8adb899ecd80ffe4b1e55ebd9f4d54fd200dea4065965b02561beaf11e50e'
       ?{manual:true,proxyTypes:[],evidence:'local-pinned-engine',reason:null}:internalCamoufoxPreview({
       packaged:app.isPackaged,enabled:process.env.LHM_CAMOUFOX_INTERNAL,
       directory:internalDir,platform:process.platform,version:engineVersion,sha256:engineSha256
