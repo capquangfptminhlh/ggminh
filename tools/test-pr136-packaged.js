@@ -68,6 +68,7 @@ async function main(){
   await page.waitForFunction(()=>!document.querySelector('#camoufox-install-button').disabled,null,{timeout:60000});
   await button.click();
   await page.waitForFunction(()=>document.querySelector('#camoufox-install-info')?.textContent.includes('Đã cài'),null,{timeout:240000});
+  assert.match(await page.locator('#engine-gecko-result').innerText(),/sẵn sàng dùng trực tiếp/,'Successful import must update source readiness');
   assertLegacyPreserved();
   await page.locator('#engine-source-done').click();
   await page.locator('#btn-create-profile').click();
@@ -139,7 +140,7 @@ async function main(){
   await waitResult('read');await row.locator('.btn-toggle-run').click();
   await page.waitForFunction(n=>[...document.querySelectorAll('tr')].find(r=>r.textContent.includes(n))?.querySelector('.status-pill')?.classList.contains('stopped'),name,{timeout:90000});
   assertLegacyPreserved();
-  console.log(JSON.stringify({result:'PASS',scope:'exact PR134 packaged preview on Windows CI',managedDurabilityPreference:true,sameSizeTamperedZipRejected:true,failedStagingRemoved:true,legacyEnginePreserved:true,oldPinnedEnginePreserved:true,zipImport:true,camoufoxSnapshotRestore:true,camoufoxRestart:true,camoufoxReinstallData:['cookie','localStorage','IndexedDB'],chromium:true,firefox:true,proxy:'NOT_RUN',releaseAcceptance:'NOT_RUN'}));
+  console.log(JSON.stringify({result:'PASS',scope:'exact PR136 packaged preview on Windows CI',managedDurabilityPreference:true,sameSizeTamperedZipRejected:true,failedStagingRemoved:true,legacyEnginePreserved:true,oldPinnedEnginePreserved:true,zipImport:true,readinessUpdatedAfterImport:true,camoufoxSnapshotRestore:true,camoufoxRestart:true,camoufoxReinstallData:['cookie','localStorage','IndexedDB'],chromium:true,firefox:true,proxy:'NOT_RUN',releaseAcceptance:'NOT_RUN'}));
  }finally{if(app)await app.close().catch(()=>{});if(server)await new Promise(r=>server.close(r))}
 }
 main().catch(error=>{console.error(error);process.exitCode=1});
