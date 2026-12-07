@@ -1,0 +1,17 @@
+# Preserve the exact upstream notices validated by SHA-256.
+verified-source-documents/dxc-* -text -whitespace
+verified-source-documents/onnxruntime-* -text -whitespace
+verified-source-documents/winappsdk-* -text -whitespace
+
+# These upstream font notices use CRLF in the referenced Git blobs.
+verified-source-documents/32dcc07056ddbb3f2750509405551c6d557890ad.txt -text -whitespace
+verified-source-documents/4430b85ac62998e2edb914360f9ebdfe43f4deaa.txt -text -whitespace
+verified-source-documents/4a44b9b326e6aa3ff5673bd88b86a0e25f49bf1e.txt -text -whitespace
+verified-source-documents/4d4e319b6114be0174e6de5d8090408f78dc65b8.txt -text -whitespace
+verified-source-documents/50ee76cf00fbfe42fb7c74a9b95c9508dec5bb8f.txt -text -whitespace
+verified-source-documents/6fa7b797dcd31236b624564f6865fde340bd026f.txt -text -whitespace
+verified-source-documents/79ed1e5a2cac187fe8fe7e86e67d15f61a050132.txt -text -whitespace
+verified-source-documents/a6b73db200c56a3b2b659f01948fd1b3baca91d5.txt -text -whitespace
+verified-source-documents/ada242555c700cc0a7e8c687057a39e6a787a26f.txt -text -whitespace
+verified-source-documents/c35c4c618fab33da8695177b3a6cefe0810b7b28.txt -text -whitespace
+verified-source-documents/d154618a7d0ca5a850c562e04f634ab2d218ee92.txt -text -whitespace
