@@ -465,7 +465,6 @@ body[data-view="dashboard"] .lhm-table-options{display:none!important}
 /* 13. Narrow windows ------------------------------------------------------- */
 @media(max-width:950px){
   .lhm-v6-global-search kbd,.header-actions #btn-bulk-create{display:none}
-  .lhm-v7-command-open span:last-child{display:none}
 }
 @media(max-width:660px){
   :root{--lhm-nav-width:62px;--lhm-page-x:10px}

@@ -125,6 +125,7 @@ function engineElement(id) {
 }
 let installStatus = null;
 let installError = null;
+let verifyAfterInstall = { ready: true, binaryVerified: true };
 let bundleStatus = { valid: true, version: '5.8.0', fileCount: 3, sha256: 'a'.repeat(64) };
 let domReady = null;
 const engineWindow = {
@@ -137,7 +138,13 @@ const engineWindow = {
       camoufox: { ready: false },
     }),
     camoufoxInstallStatus: async () => installStatus,
-    installCamoufoxEngine: async () => { if(installError)throw Error(installError);return {installed:true,version:'156.0.1'}; },
+    selectCamoufoxProvider: async () => {
+      throw Error("Error invoking remote method 'camoufox-provider-select': Hãy chọn đúng tệp ZIP Camoufox và cài đặt trước khi áp dụng nguồn này.");
+    },
+    installCamoufoxEngine: async () => {
+      if (installError) throw Error(installError);
+      return { installed: true, version: '156.0.1', status: verifyAfterInstall };
+    },
   },
 };
 const engineSandbox = {
@@ -152,18 +159,30 @@ domReady();
 const flush = async () => { for (let i = 0; i < 5; i++) await new Promise(r => setImmediate(r)); };
 
 (async () => {
-  installStatus={mode:'local-pinned',available:true,alreadyInstalled:false,
+  const archive = { fileName: 'camoufox-156.0.1-win.x86_64-lhm-clean508.zip', sha256: '2d1d7713797dfeca01533a098a1d00ad312bb3d73697ca5f110381ef522fdebb' };
+  installStatus={mode:'local-pinned',available:true,alreadyInstalled:false,archive,
     runtime:{manualReady:false,canInstall:true}};
   await engineElement('btn-engine-source').click();await flush();
   assert.equal(engineElement('camoufox-install-button').disabled,false);
   assert.equal(engineElement('camoufox-install-button').textContent,'Chọn file ZIP Camoufox');
   assert.ok(engineElement('camoufox-install-info').textContent.includes('không có chữ ký'));
+  assert.ok(engineElement('camoufox-install-info').textContent.includes(archive.fileName),
+    'the install instructions must name the exact candidate ZIP');
+  assert.ok(engineElement('camoufox-install-info').textContent.includes(archive.sha256.slice(0,12)),
+    'the install instructions must distinguish ZIPs of the same version');
+  engineElement('engine-gecko-provider').value='camoufox';
+  await engineElement('engine-gecko-save').click();await flush();
+  const providerMessage=engineElement('engine-gecko-result').textContent;
+  assert.ok(providerMessage.includes(archive.fileName),providerMessage);
+  assert.ok(providerMessage.includes(archive.sha256.slice(0,12)),providerMessage);
+  assert.doesNotMatch(providerMessage,/Error invoking|chữ ký/);
   installError="Error invoking remote method 'camoufox-install': ZIP hash mismatch in C:\\Users\\alice\\Downloads\\engine.zip";
   await engineElement('camoufox-install-button').click();await flush();
   let failure=engineElement('camoufox-install-info').textContent;
   assert.ok(failure.includes('không khớp'),failure);
   assert.ok(failure.includes('ZIP'),failure);
   assert.ok(!/alice|kết nối mạng/i.test(failure),failure);
+  assert.ok(failure.includes(archive.sha256.slice(0,12)),failure);
   assert.equal(engineElement('camoufox-install-button').disabled,false,'retry stays enabled');
   installError='Không đủ dung lượng để giải nén Camoufox';
   await engineElement('camoufox-install-button').click();await flush();
@@ -173,6 +192,15 @@ const flush = async () => { for (let i = 0; i < 5; i++) await new Promise(r => s
   installError=null;
   await engineElement('camoufox-install-button').click();await flush();
   assert.ok(engineElement('camoufox-install-info').textContent.includes('Đã cài'));
+  assert.match(engineElement('engine-gecko-result').textContent,/sẵn sàng dùng trực tiếp/);
+  assert.doesNotMatch(engineElement('engine-gecko-result').textContent,/chưa sẵn sàng/i);
+  assert.equal(engineElement('camoufox-install-button').disabled,true);
+
+  verifyAfterInstall={ready:false,binaryVerified:true};
+  await engineElement('engine-source-refresh').click();await flush();
+  await engineElement('camoufox-install-button').click();await flush();
+  assert.match(engineElement('engine-gecko-result').textContent,/chưa sẵn sàng/i);
+  assert.doesNotMatch(engineElement('engine-gecko-result').textContent,/sẵn sàng dùng trực tiếp/);
   installStatus={mode:'local-pinned',available:false,alreadyInstalled:false,invalidExisting:true,
     runtime:{manualReady:false,canInstall:true}};
   await engineElement('engine-source-refresh').click();await flush();

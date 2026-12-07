@@ -12,10 +12,9 @@
    Tên thư mục là `power-browser` — tên nội bộ của ứng dụng, khác tên
    sản phẩm hiển thị. Mọi hồ sơ, cấu hình và nhật ký quan sát đều nằm
    trong thư mục này.
-3. Ứng dụng **không tự tải engine lạ về máy**. Trình duyệt dùng để mở
-   hồ sơ lấy từ các nguồn ở mục 1.4 dưới đây, và engine đóng gói chỉ
-   chạy khi chữ ký nhà phát hành và mã băm SHA-256 của toàn bộ tệp
-   khớp với manifest đã ký.
+3. Xem mục 1.4 để chọn trình duyệt cho hồ sơ. Chrome, Edge và Firefox
+   dùng bản đã cài trên máy. Muốn dùng Camoufox, nhập gói ZIP tương ứng
+   với bản Preview.
 
 ### Khi Windows hiện cảnh báo SmartScreen lúc chạy tệp cài đặt
 
@@ -59,10 +58,9 @@ bạn cài phiên bản tiếp theo.
 cho toàn máy để "cài cho nhanh". Thao tác **Run anyway** ở trên chỉ
 áp dụng cho đúng tệp cài đặt này, một lần đó.
 
-Lưu ý phân biệt: chữ ký Authenticode nói ở mục này là chứng chỉ do
-tổ chức bên ngoài cấp cho tệp cài đặt. Nó khác với chữ ký nội bộ mà
-sản phẩm tự kiểm tra cho license và cho engine ở bước 3 trên đây —
-phần kiểm tra nội bộ đó vẫn hoạt động bình thường.
+Lưu ý phân biệt: Authenticode dùng để xác minh chữ ký tệp cài đặt. Ứng dụng
+kiểm tra chữ ký mã giấy phép và đối chiếu SHA-256 của ZIP Camoufox
+theo hai quy trình riêng.
 
 ## 1.2 Dùng thử và license
 
@@ -76,14 +74,13 @@ phần kiểm tra nội bộ đó vẫn hoạt động bình thường.
 - License đã hết hạn hoặc không hợp lệ **không tự quay lại dùng thử**.
   License của bản cài này cũng không dùng được cho bản cài khác (mỗi
   license gắn với một mã cài đặt — xem bước 2).
-- Với license thuê `owner-sweep`, đến ngày hết hạn khách có thể tiếp
-  tục dùng khi máy chủ chủ sở hữu đang ngoại tuyến. Sau khi chủ sở hữu
-  chạy quét và ứng dụng nhận biên nhận thu hồi có chữ ký, thao tác mở
-  hoặc chạy mới bị khóa; phiên browser đang mở không bị tự đóng.
+- Xác minh trực tuyến đang tắt ở bản Preview. Mã ký dùng ngoại tuyến
+  được kiểm tra theo mã cài đặt và ngày hết hạn. Gói thuê `owner-sweep`
+  cần máy chủ xác minh đã cấu hình.
 
 ### Kích hoạt license
 
-1. Mở mục **License** trong ứng dụng. Bạn sẽ thấy trạng thái hiện tại:
+1. Mở **Công cụ → Giấy phép & gia hạn**. Bạn sẽ thấy trạng thái hiện tại:
    gói, ngày hết hạn, giới hạn số hồ sơ và danh sách tính năng.
 2. Bấm **Sao chép mã cài đặt** (Installation ID) và gửi mã này cho bên
    bán. Mã cài đặt là một mã định danh của bản cài trên máy bạn —
@@ -119,18 +116,19 @@ bằng trình duyệt nào:
 - **Firefox / Gecko — Firefox cài trên máy (mặc định):** dùng bản
   Firefox có sẵn. Hồ sơ Gecko chỉ chạy thủ công; API điều khiển
   (CDP/RPA) bị từ chối theo thiết kế (xem FAQ về lỗi 409).
-- **Camoufox (tùy chọn theo hồ sơ):** provider thử nghiệm, cần cài
-  riêng bằng nút **Cài đặt Camoufox được xác minh** trong cùng hộp
-  thoại. Quá trình cài chỉ chạy khi bạn bấm nút và xác nhận, chỉ nhận
-  bản phát hành được LHM ký riêng, kiểm tra kích thước + SHA-256 +
-  chữ ký manifest trước khi giải nén. Nếu kiểm chứng không đạt, cài
-  đặt dừng lại — phần mềm không tự thay bằng bản khác.
+- **Camoufox (tùy chọn theo hồ sơ):** dùng gói ZIP bên phát hành cung cấp
+  riêng cho đợt thử nghiệm. Trong hộp thoại **Engine**, bấm **Chọn file
+  ZIP Camoufox** và chọn gói đúng ở bảng sau.
 
-Những điều Camoufox ở bản này **chưa** có (ghi ngay trong giao diện):
-chạy bằng tiến trình Windows riêng cho duyệt web thủ công; proxy có
-mật khẩu chỉ ở chế độ thử nghiệm (lab); **chưa xác minh DNS/WebRTC**,
-GeoIP tự động và Automation Studio. Đổi nguồn engine chỉ thực hiện
-được khi đã đóng mọi trình duyệt đang mở.
+| Mục | Giá trị |
+| --- | --- |
+| Tệp ZIP | `camoufox-156.0.1-win.x86_64-lhm-clean508.zip` |
+| SHA-256 | `2d1d7713797dfeca01533a098a1d00ad312bb3d73697ca5f110381ef522fdebb` |
+
+Các bản thử trước có thể trùng tên ZIP. Ứng dụng đối chiếu SHA-256
+của ZIP và từng tệp trong gói. Camoufox trong bản Preview hỗ trợ duyệt
+web thủ công qua kết nối trực tiếp. Hãy đóng mọi trình duyệt đang mở
+trước khi đổi nguồn engine.
 
 ## 1.5 Sau khi cài xong
 

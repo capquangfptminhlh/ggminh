@@ -7,6 +7,12 @@ const {verifyPinnedTree}=require('./camoufoxPinnedTree');
 const {installPinnedTree}=require('./camoufoxPinnedInstall');
 const {installPinnedZip}=require('./camoufoxPinnedZip');
 const PIN='ab3df58d4e089103386bd57ab6c9164d126c3745b70e5fe0cfcac85739900673';
+const PINNED_CAMOUFOX_ZIP=Object.freeze({
+ fileName:'camoufox-156.0.1-win.x86_64-lhm-clean508.zip',
+ version:manifest.version,
+ sha256:'2d1d7713797dfeca01533a098a1d00ad312bb3d73697ca5f110381ef522fdebb',
+ bytes:435748502
+});
 class PinnedCamoufoxManager{
  constructor(base,{scriptPath}={}){
   if(typeof base!=='string'||!path.isAbsolute(base))throw Error('Absolute engine installation base required');
@@ -46,8 +52,8 @@ class PinnedCamoufoxManager{
   finally{this.running=false}
  }
  importZip(archive){return installPinnedZip({archive,base:this.base,manifest,payloadPin:PIN,
-  archivePin:'2d1d7713797dfeca01533a098a1d00ad312bb3d73697ca5f110381ef522fdebb',
-  archiveBytes:435748502,scriptPath:this.scriptPath})}
+  archivePin:PINNED_CAMOUFOX_ZIP.sha256,
+  archiveBytes:PINNED_CAMOUFOX_ZIP.bytes,scriptPath:this.scriptPath})}
  async importAsync(source){
   if(this.running)throw Error('Camoufox import already in progress');
   if(this.pendingVerification)throw Error('Camoufox verification in progress');
@@ -68,4 +74,4 @@ class PinnedCamoufoxManager{
   }finally{this.running=false}
  }
 }
-module.exports={PinnedCamoufoxManager};
+module.exports={PinnedCamoufoxManager,PINNED_CAMOUFOX_ZIP};

@@ -57,7 +57,7 @@ const { inspectFingerprint } = require('./src/privacy/fingerprintAudit');
 const { diagnoseBrowsers } = require('./src/engine/browserDiagnostics');
 const { RuntimeRegistry } = require('./src/engine/runtimeRegistry');
 const {BundledEngineManager}=require('./src/engine/bundledEngineManager');
-const {PinnedCamoufoxManager}=require('./src/engine/camoufoxPinnedManager');
+const {PinnedCamoufoxManager,PINNED_CAMOUFOX_ZIP}=require('./src/engine/camoufoxPinnedManager');
 const {pinnedBaseFor508}=require('./src/engine/camoufoxVersionedBase');
 const {CamoufoxAdapter}=require('./src/engine/camoufoxAdapter');
 const {internalCamoufoxPreview,internalPreviewUserData}=require('./src/engine/camoufoxInternalPreview');
@@ -436,6 +436,35 @@ function createWindow() {
           writeCapture('workspace-profile-paging-preview.png',await mainWindow.webContents.capturePage());
           console.log('[UI smoke] 1000 synthetic metadata profiles: bounded rows, cross-page selection, full-dataset search and 100/page PASS');
 
+          // The label collapses at narrow widths. Keep a visible, named button
+          // and exercise it at the minimum supported window size.
+          mainWindow.setSize(900, 600);
+          await new Promise(resolve=>setTimeout(resolve,280));
+          const compactCommand=await mainWindow.webContents.executeJavaScript(`(() => {
+            const button=document.getElementById('lhm-v7-command-open');
+            const visible=element=>{
+              const bounds=element.getBoundingClientRect();
+              const style=getComputedStyle(element);
+              return bounds.width>0&&bounds.height>0&&style.visibility==='visible'&&style.opacity!=='0';
+            };
+            const bounds=button.getBoundingClientRect();
+            const hasContent=[...button.querySelectorAll('svg, span')].some(element=>
+              visible(element)&&(element.tagName.toLowerCase()==='svg'||element.textContent.trim()));
+            const named=Boolean(button.getAttribute('aria-label')||button.title);
+            const inView=bounds.left>=0&&bounds.right<=innerWidth&&bounds.top>=0&&bounds.bottom<=innerHeight;
+            button.click();
+            const opened=document.getElementById('lhm-v7-command-palette').classList.contains('open');
+            const focused=document.activeElement?.id==='lhm-v7-command-search';
+            document.getElementById('lhm-v7-command-close').click();
+            return {width:innerWidth,compact:matchMedia('(max-width: 1130px)').matches,hasContent,named,inView,opened,focused};
+          })()`,true);
+          if(!compactCommand.compact||!compactCommand.hasContent||!compactCommand.named||
+             !compactCommand.inView||!compactCommand.opened||!compactCommand.focused)
+            throw Error('Compact command button regression: '+JSON.stringify(compactCommand));
+          await settleAnimations();
+          writeCapture('workspace-compact-preview.png',await mainWindow.webContents.capturePage());
+          console.log('[UI smoke] Compact command button visible, named and opens with focus');
+
           console.log('[UI smoke] Fleet Triage real local health aggregation rendered and captured');
 
           console.log('[UI smoke] Ads Guard, real metadata timing, signed-update UI, and license renewal panels verified in actual Electron');
@@ -767,8 +796,9 @@ function initIPC() {
     const adapterStatus=camoufoxAdapter.status();
     if(app.isPackaged&&pinnedCamoufox){
       const installed=adapterStatus.binaryVerified===true;
-      return {available:process.platform==='win32'&&!pinnedCamoufox.hasExisting(),version:'156.0.1',alreadyInstalled:installed,
-        invalidExisting:pinnedCamoufox.hasExisting()&&!installed,
+      const hasExisting=pinnedCamoufox.hasExisting();
+      return {available:process.platform==='win32'&&!hasExisting,version:PINNED_CAMOUFOX_ZIP.version,alreadyInstalled:installed,
+        archive:PINNED_CAMOUFOX_ZIP,invalidExisting:hasExisting&&!installed,
         installInProgress:pinnedCamoufox.running,mode:'local-pinned',
         runtime:{manualReady:adapterStatus.ready,canInstall:process.platform==='win32',reason:adapterStatus.note}};
     }
@@ -827,8 +857,17 @@ function initIPC() {
     if(!['firefox','camoufox'].includes(provider))throw Error('Invalid Firefox provider');
     if(launcher.listActive().length||launcher.pendingStarts.size)
       throw Error('Đóng tất cả trình duyệt trước khi thay đổi engine Firefox');
-    if(provider==='camoufox'&&!camoufoxAdapter.status().ready)
-      throw Error('Camoufox needs an installed TypeScript launcher AND a signed verified Windows distribution');
+    if(provider==='camoufox'){
+      const status=camoufoxAdapter.status();
+      if(!status.ready){
+        if(app.isPackaged&&pinnedCamoufox){
+          if(status.binaryVerified)throw Error('Camoufox đã được kiểm tra nhưng chưa thể mở. Hãy bấm Kiểm tra lại.');
+          if(pinnedCamoufox.hasExisting())throw Error('Gói Camoufox đã cài không qua kiểm tra. Hãy sao lưu thư mục engine và liên hệ hỗ trợ.');
+          throw Error('Hãy chọn đúng tệp ZIP Camoufox và cài đặt trước khi áp dụng nguồn này.');
+        }
+        throw Error('Camoufox needs an installed TypeScript launcher AND a signed verified Windows distribution');
+      }
+    }
     store.updateSettings({geckoProvider:provider});
     return {provider,status:camoufoxAdapter.status()};
   });

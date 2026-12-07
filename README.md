@@ -17,9 +17,9 @@ toàn" tổng hợp.
 
 ## Tính năng và giới hạn
 
-- Quản lý hồ sơ Chromium (Chrome/Edge đã cài trên máy) và hồ sơ
-  Gecko/Camoufox (engine cài riêng, chỉ chạy khi chữ ký nhà phát hành
-  và SHA-256 khớp manifest đã ký).
+- Quản lý hồ sơ Chromium bằng Chrome hoặc Edge, hồ sơ Gecko bằng Firefox
+  đã cài trên máy và hồ sơ Camoufox bằng engine nhập riêng từ ZIP. Mỗi hồ sơ
+  lưu dữ liệu trình duyệt trong thư mục riêng.
 - Proxy Center: cấu hình proxy theo hồ sơ và kiểm tra IP thoát trong
   phiên.
 - Local API ở cổng 50325: tương thích **một tập con** cú pháp
@@ -101,13 +101,33 @@ Tham khảo: [Hướng dẫn Local API cho khách](docs/customer-guide/08-local-
 - Bản Preview có thể chưa có chữ ký Windows Authenticode; **không** tắt SmartScreen/Defender để cài đặt. Nếu Windows/tổ chức chặn, cần đánh giá nguồn phát hành, chữ ký và chính sách bảo mật trước khi tiếp tục.
 - Dựng từ nguồn: `npm ci`, `npm test` rồi `npm run build:win` trên Windows; chạy thử nguồn bằng `npm start` (cần Chrome/Edge đã cài). Không dùng CI PASS để quảng cáo bản thương mại đã được phê duyệt.
 
+### Giấy phép bản Preview
+
+Bản Preview dùng thử 10 ngày với tối đa 10 hồ sơ. Sau khi hết hạn, cần mã
+có chữ ký của đơn vị phát hành để tạo hồ sơ hoặc mở phiên mới. Ứng dụng kiểm tra
+mã tương ứng với mã cài đặt ngay trên máy. Xác minh trực tuyến đang tắt ở
+bản Preview. Xem **Công cụ → Giấy phép & gia hạn** để lấy mã cài đặt và nhập
+mã kích hoạt đã nhận.
+
+### Nhập engine Camoufox cho bản Preview
+
+Bản cài đặt Windows không kèm Camoufox. Nếu bên phát hành đã cung cấp gói
+cho đợt thử nghiệm, mở **Công cụ → Engine → Chọn file ZIP Camoufox**.
+
+- Tệp: `camoufox-156.0.1-win.x86_64-lhm-clean508.zip`
+- SHA-256: `2d1d7713797dfeca01533a098a1d00ad312bb3d73697ca5f110381ef522fdebb`
+
+Các bản thử trước có thể cùng tên tệp. Hãy đối chiếu mã SHA-256 để chọn
+đúng gói. Ứng dụng kiểm tra mã băm của ZIP và từng tệp theo manifest đi
+kèm bản cài. Camoufox trong bản Preview này hỗ trợ duyệt web thủ công qua
+kết nối trực tiếp. [Chi tiết về gói engine và luồng nâng cấp](docs/CAMOUFOX-SOURCE-BACKED-CANDIDATE.md).
 
 ## Quyền riêng tư, proxy và API
 
 - Dữ liệu hồ sơ/phiên được lưu trên máy người dùng. Local API **tắt mặc định**, chỉ lắng nghe `127.0.0.1` sau khi được bật và cấp quyền.
 - API Key của phiên là bắt buộc: gửi `X-API-Key` hoặc `Authorization: Bearer`. API từ chối HTTP `Origin` và host không phải loopback; không truyền key qua URL hoặc ghi vào log.
 - Máy tính đã bị kiểm soát bởi phần mềm độc hại vẫn có rủi ro: localhost và API Key **không** tạo hàng rào giữa mọi tiến trình chạy dưới cùng tài khoản Windows.
-- Proxy Center hỗ trợ cấu hình HTTP và SOCKS5 (gồm trường hợp xác thực được hỗ trợ theo engine), dùng kho thông tin nhạy cảm được mã hóa riêng thay vì để mật khẩu trong dữ liệu profile/API/export. Một số đường Camoufox có proxy xác thực chỉ được bật sau khi kiểm chứng môi trường mạng; không mặc định coi proxy là bằng chứng không rò rỉ DNS/WebRTC/IPv6.
+- Proxy Center hỗ trợ cấu hình HTTP và SOCKS5 (gồm trường hợp xác thực được hỗ trợ theo engine), dùng kho thông tin nhạy cảm được mã hóa riêng thay vì để mật khẩu trong dữ liệu profile/API/export. Trong bản Preview, Camoufox chỉ hỗ trợ kết nối trực tiếp.
 - Kiểm tra IP thoát HTTPS là phép đo theo thời điểm, không phải cam kết ẩn danh hoặc tránh liên kết tài khoản.
 
 

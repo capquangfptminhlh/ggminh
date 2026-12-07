@@ -24,14 +24,14 @@ assert.ok(html.slice(hintAt - 40, hintAt + 120).includes('role="status"'),
   'static hint keeps role="status"');
 assert.ok(html.slice(hintAt, hintAt + 160).includes('hidden'),
   'static hint starts hidden, like the runtime-created element did');
-const noteAt = html.indexOf('Đổi engine không mang theo phiên đăng nhập');
+const noteAt = html.indexOf('Đổi trình duyệt không mang theo phiên đăng nhập');
 assert.ok(noteAt > -1 && hintAt > noteAt,
   'static hint sits after the static engine note, where the runtime element was appended');
 
 // --- 2c: the static note states the pinned-identity outcome ---
 assert.ok(html.includes('thử cấp một danh tính đã ghim bằng cơ chế chính thức của Camoufox'),
   'static engine note must mention the pinned-identity attempt');
-assert.ok(html.includes('kết quả được thông báo ngay sau khi lưu'),
+assert.match(html.slice(noteAt, hintAt), /xem kết quả ngay sau khi lưu hoặc tại hàng của hồ sơ/,
   'static engine note must say where the provisioning result appears');
 
 // --- 2b: a real create button inside the empty state ---

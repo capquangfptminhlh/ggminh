@@ -43,7 +43,7 @@
 .lhm-v7-command-footer span{color:#9aa6b6}
 @keyframes lhm-v7-palette{from{opacity:0;transform:translateY(-13px) scale(.985)}to{opacity:1;transform:translateY(0) scale(1)}}
 @media(max-width:1480px){.lhm-v7-command-open{padding:0 8px;font-size:10px}}
-@media(max-width:1130px){.lhm-v7-command-open span:not(.lhm-icon){display:none}.lhm-v7-show-rail{font-size:10px}}
+@media(max-width:1130px){.lhm-v7-command-open .lhm-v7-command-label{display:none}.lhm-v7-show-rail{font-size:10px}}
 @media(max-width:760px){.lhm-v7-command-open{height:34px}.lhm-v7-show-rail{font-size:0}.lhm-v7-show-rail .lhm-icon{width:15px}}
 @media(prefers-reduced-motion:reduce){.lhm-v7-command-dialog{animation:none!important}.lhm-v7-command-item,.lhm-v7-command-open{transition:none!important}}
 

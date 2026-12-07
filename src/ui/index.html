@@ -117,7 +117,7 @@
           <p class="subtitle" id="app-mode-message">Quản lý hồ sơ và tự động hóa · Dữ liệu trên máy của bạn</p>
         </div>
       </div>
-      <button type="button" id="lhm-v7-command-open" class="lhm-v7-command-open" aria-haspopup="dialog" aria-controls="lhm-v7-command-palette" title="Lệnh nhanh · Ctrl Shift P"><span data-lhm-icon="command" aria-hidden="true"></span><span>Lệnh nhanh</span></button>
+      <button type="button" id="lhm-v7-command-open" class="lhm-v7-command-open" aria-haspopup="dialog" aria-controls="lhm-v7-command-palette" aria-label="Lệnh nhanh" aria-keyshortcuts="Control+Shift+P" title="Lệnh nhanh · Ctrl Shift P"><span data-lhm-icon="command" aria-hidden="true"></span><span class="lhm-v7-command-label">Lệnh nhanh</span></button>
       <label class="lhm-v6-global-search"><span data-lhm-icon="search" aria-hidden="true"></span><input id="lhm-v6-global-search" type="search" placeholder="Tìm hồ sơ, nhóm, ID..." aria-label="Tìm hồ sơ từ thanh trên"><kbd>Ctrl K</kbd></label>
       <div class="header-stats">
         <div class="stat-badge">
@@ -445,7 +445,7 @@
         </div>
         <div class="form-row">
           <div class="form-group"><label for="bulk-create-group">Nhóm</label><input id="bulk-create-group" value="Google Ads" maxlength="100"></div>
-          <div class="form-group"><label for="bulk-create-engine">Trình duyệt</label><select id="bulk-create-engine"><option value="gecko">Firefox / Gecko — Tối ưu Google Ads</option><option value="chromium">Chrome / Edge</option></select></div>
+          <div class="form-group"><label for="bulk-create-engine">Trình duyệt</label><select id="bulk-create-engine"><option value="gecko">Firefox / Gecko</option><option value="chromium">Chrome / Edge</option></select></div>
         </div>
         <div class="form-group"><label for="bulk-create-urls">URL khởi động (1–5 URL, mỗi dòng một URL)</label><textarea id="bulk-create-urls" rows="3">https://ads.google.com/</textarea></div>
         <div class="form-group"><label for="bulk-create-tags">Tag phân loại, cách nhau bằng dấu phẩy</label><input id="bulk-create-tags" placeholder="Khách hàng, Nội bộ"></div>
@@ -932,7 +932,7 @@
                 <span class="lhm-nm-mark" aria-hidden="true">L</span>
                 <h3>Chào mừng trở lại</h3>
                 <p class="lhm-nm-license-caption">Quản lý giấy phép và gia hạn LHM Browser</p>
-        <p class="lhm-bulk-help">Kích hoạt bằng license do đơn vị phát hành ký bằng Ed25519. Không cần gửi cookie, mật khẩu, proxy hoặc dữ liệu phiên duyệt web. Khi cấu hình máy chủ xác minh, ứng dụng chỉ gửi mã license và mã cài đặt cần thiết để nhận biên nhận trạng thái có chữ ký.</p>
+        <p class="lhm-bulk-help">Sao chép mã cài đặt bên dưới và gửi cho bên phát hành để xin cấp hoặc gia hạn giấy phép. Khi nhận được mã giấy phép có chữ ký, dán mã vào màn hình kích hoạt.</p>
         <div class="lhm-license-status">
           <div><span>Trạng thái</span><strong id="license-state">Đang kiểm tra…</strong></div>
           <div><span>Gói sử dụng</span><strong id="license-plan">—</strong></div>
@@ -940,7 +940,7 @@
           <div><span>Hạn mức hồ sơ</span><strong id="license-limit">—</strong></div>
         </div>
         <div class="form-group">
-          <label for="license-installation-id">Mã cài đặt (cung cấp cho bên phát hành để gia hạn)</label>
+          <label for="license-installation-id">Mã cài đặt gửi cho bên phát hành</label>
           <div class="lhm-license-identity">
             <input id="license-installation-id" type="text" readonly>
             <button type="button" class="btn btn-secondary" id="license-copy-installation">Sao chép mã</button>
@@ -953,12 +953,12 @@
               <section id="lhm-nm-license-activate-face" class="lhm-nm-license-face back" aria-label="Kích hoạt giấy phép" aria-hidden="true" inert>
                 <button type="button" class="lhm-nm-back" id="lhm-nm-license-back" aria-controls="lhm-nm-license-status-face">← Quay lại</button>
                 <span class="lhm-nm-mark" aria-hidden="true">✦</span>
-                <h3>Kích hoạt tài khoản thuê</h3>
-                <p class="lhm-nm-license-caption">Dán mã license do bên phát hành cung cấp</p>
+                <h3>Kích hoạt hoặc gia hạn giấy phép</h3>
+                <p class="lhm-nm-license-caption">Dán mã giấy phép do bên phát hành cung cấp</p>
         <div class="form-group">
-          <label for="license-token">Nhập mã license có chữ ký số</label>
+          <label for="license-token">Mã giấy phép có chữ ký số</label>
           <textarea id="license-token" rows="4" spellcheck="false" autocomplete="off" placeholder="lhmlic1.xxxxx.yyyyy"></textarea>
-          <p class="lhm-bulk-help">Mã license gắn với cài đặt này. Giữ mã bí mật, không đăng lên nhóm. Thời hạn dựa trên đồng hồ thiết bị; phần mềm sẽ cảnh báo nếu phát hiện giờ hệ thống bị chỉnh lùi.</p>
+          <p class="lhm-bulk-help">Mã giấy phép gắn với cài đặt này. Hãy giữ mã riêng tư. Thời hạn được tính theo đồng hồ thiết bị.</p>
         </div>
         <div class="lhm-license-actions">
           <button type="button" class="btn btn-primary" id="license-activate">Kích hoạt / gia hạn</button>
@@ -971,7 +971,7 @@
           </div>
         </div>
         <p id="license-message" role="status" aria-live="polite"></p>
-        <p class="lhm-bulk-help">Bản này áp dụng dùng thử 10 ngày (tối đa 10 hồ sơ); sau đó cần license để tạo/mở phiên và chạy tự động hóa. Starter hỗ trợ hồ sơ; Pro/Business hỗ trợ thêm API và RPA. Với gói thuê theo chế độ owner-sweep, khách vẫn dùng khi máy chủ chủ sở hữu đang ngoại tuyến; sau lần quét hết hạn và khi ứng dụng nhận biên nhận thu hồi có chữ ký, các lần mở hoặc tác vụ mới sẽ bị chặn. Phiên browser đang chạy không bị tự động đóng. Dữ liệu, bản sao lưu và khôi phục vẫn truy cập được khi hết hạn.</p>
+        <p class="lhm-bulk-help">Bản Preview dùng thử 10 ngày, tối đa 10 hồ sơ. Sau khi hết hạn, cần giấy phép để tạo hoặc mở hồ sơ và chạy tự động hóa. Starter hỗ trợ quản lý hồ sơ. Pro và Business hỗ trợ thêm API và RPA. Nếu giấy phép thuê đã được đăng ký để xác minh qua máy chủ, ứng dụng có thể tiếp tục hoạt động khi máy chủ tạm mất kết nối. Khi nhận biên nhận thu hồi có chữ ký, ứng dụng chặn các lần mở hồ sơ hoặc tác vụ mới. Các phiên đang chạy tiếp tục hoạt động. Bạn vẫn có thể xem, sao lưu và khôi phục dữ liệu.</p>
       </div>
       <div class="modal-footer">
         <button type="button" class="btn btn-primary" id="license-done">Đóng</button>
@@ -1105,7 +1105,7 @@
         <!-- Tab 1: General -->
         <div class="tab-content active" id="tab-general">
           <input type="hidden" id="field-id">
-          <div class="lhm-modal-ok-badge"><span>🛡️</span><span>Cấu hình hồ sơ: Cách ly dữ liệu độc lập · Cảnh báo trùng lặp IP</span></div>
+          <div class="lhm-modal-ok-badge"><span>🛡️</span><span>Dữ liệu trình duyệt được lưu trong thư mục riêng cho từng hồ sơ.</span></div>
           <div class="form-group">
             <label for="field-name">Tên hồ sơ <span class="lhm-required" aria-hidden="true">*</span></label>
             <input type="text" id="field-name" placeholder="Ví dụ: Google Ads - Công ty A" required>
@@ -1121,16 +1121,16 @@
             </div>
           </div>
           <div class="form-group">
-            <label for="field-browser-engine">Trình duyệt (Cấu hình sẵn cho Google Ads)</label>
+            <label for="field-browser-engine">Trình duyệt</label>
             <select id="field-browser-engine">
-              <option value="gecko">Firefox / Gecko — Tối ưu Google Ads (Cách ly ngoài Google, khuyên dùng)</option>
+              <option value="gecko">Firefox / Gecko — Dùng Firefox đã cài trên máy</option>
               <option value="chromium">Chrome / Edge — Tương thích chuẩn Chromium trên máy</option>
-              <option value="camoufox">Camoufox / Gecko — Thử nghiệm riêng từng profile (cần cài gói Engine)</option>
+              <option value="camoufox">Camoufox / Gecko — Cần nhập gói Engine</option>
             </select>
             <p class="lhm-field-help">Mặc định chọn Firefox/Gecko. Mỗi hồ sơ sử dụng thư mục dữ liệu riêng; các thông số thiết bị do trình duyệt và cấu hình thực tế quyết định.</p>
             <details class="lhm-field-more">
               <summary>Chi tiết về các loại trình duyệt</summary>
-              <p>Engine lưu theo từng profile. Camoufox cần launcher và binary riêng được kiểm chứng, chưa hỗ trợ proxy/RPA trong bản preview. Đổi engine không mang theo phiên đăng nhập. Với Camoufox, khi lưu hồ sơ ứng dụng sẽ thử cấp một danh tính đã ghim bằng cơ chế chính thức của Camoufox; kết quả được thông báo ngay sau khi lưu và hiển thị tại hàng của hồ sơ.</p>
+              <p>Nguồn trình duyệt được lưu theo từng hồ sơ. Camoufox trong bản Preview hỗ trợ mở trực tiếp. Đổi trình duyệt không mang theo phiên đăng nhập. Khi lưu hồ sơ, ứng dụng sẽ thử cấp một danh tính đã ghim bằng cơ chế chính thức của Camoufox. Bạn có thể xem kết quả ngay sau khi lưu hoặc tại hàng của hồ sơ.</p>
             </details>
             <p id="camoufox-form-hint" class="lhm-field-warn" role="status" hidden></p>
           </div>
@@ -1204,22 +1204,22 @@
             <div style="display:flex;align-items:center;gap:12px;">
               <span class="lhm-fp-icon">🛡️</span>
               <div>
-                <div class="lhm-fp-title" id="fp-readiness-title">Trạng thái thông số: Đã kích hoạt cấu hình cách ly</div>
-                <div class="lhm-fp-subtitle fp-info" id="fp-readiness-subtitle">Dữ liệu hồ sơ, Canvas, WebGL, Audio và WebRTC được tách biệt theo từng phiên làm việc.</div>
+                <div class="lhm-fp-title" id="fp-readiness-title">Cấu hình trình duyệt</div>
+                <div class="lhm-fp-subtitle fp-info" id="fp-readiness-subtitle">Các lựa chọn bên dưới là cấu hình của hồ sơ. Mức hỗ trợ phụ thuộc vào trình duyệt được chọn.</div>
               </div>
             </div>
             <button type="button" class="btn btn-primary btn-accent" id="btn-random-fp" style="display:inline-flex;align-items:center;gap:6px;font-weight:600;white-space:nowrap;">
-              <span>🎲</span> Đổi vân tay mới
+              <span aria-hidden="true">🎲</span> Tạo bộ thông số
             </button>
           </div>
 
           <div class="form-group">
             <label for="field-fp-mode">Chế độ thông số trình duyệt</label>
             <select id="field-fp-mode">
-              <option value="native">Thông số độc lập (Khuyên dùng) — Tách biệt phần cứng, giảm liên kết</option>
-              <option value="experimental">Tùy chỉnh thông số phần cứng thủ công</option>
+              <option value="native">Thông số gốc của trình duyệt</option>
+              <option value="experimental">Tùy chỉnh thông số</option>
             </select>
-            <p class="fp-mode-help">Vân tay trình duyệt được bảo vệ tự động, ngắt rò rỉ WebRTC và gán danh tính phần cứng riêng biệt.</p>
+            <p class="fp-mode-help">Các thiết lập tùy chỉnh được lưu cùng hồ sơ. Chỉ dùng khi bạn cần điều chỉnh cấu hình.</p>
           </div>
           <div id="fingerprint-custom-fields">
           <div class="form-row">
@@ -1272,11 +1272,11 @@
           <div class="toggles-grid">
             <label class="toggle-item">
               <input type="checkbox" id="field-fp-canvas" checked>
-              <span>Bảo vệ Canvas (Canvas Noise Anti-Fingerprint)</span>
+              <span>Yêu cầu tùy chỉnh Canvas</span>
             </label>
             <label class="toggle-item">
               <input type="checkbox" id="field-fp-audio" checked>
-              <span>Bảo vệ Audio (AudioContext Noise)</span>
+              <span>Yêu cầu tùy chỉnh AudioContext</span>
             </label>
             <label class="toggle-item">
               <input type="checkbox" id="field-fp-webrtc" checked>
@@ -1285,7 +1285,7 @@
           </div>
           </div><!-- fingerprint-custom-fields -->
           <details class="fp-signal-coverage" id="fp-signal-coverage" open>
-            <summary>Thông số nâng cao · Đối chiếu Hiến pháp v1.4</summary>
+            <summary>Thông số nâng cao</summary>
             <p class="fp-signal-note">Thông số engine hoặc cấu hình đã ghim <strong>không phải</strong> phép đo giá trị lộ ra trên website. Các mục chưa đo không được coi là đã đạt, và không có cấu hình nào bảo đảm Google không liên kết tài khoản.</p>
             <p class="fp-signal-summary" id="fp-signal-summary" role="status" aria-live="polite">Đang đọc cấu hình hồ sơ…</p>
             <div class="fp-signal-groups" id="fp-signal-groups" aria-label="Danh sách nhóm tín hiệu và tình trạng theo cấu hình hồ sơ"></div>
