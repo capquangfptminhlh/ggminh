@@ -11,6 +11,7 @@ window.addEventListener('DOMContentLoaded',()=>{
  const installButton=el('camoufox-install-button');
  let releaseAvailable=false;
  let localPinned=false;
+ let localArchive=null;
  let busy=false;
  // The runtime gate reports raw English technical reasons; translate the
  // known ones into an explanation plus what the user can actually do.
@@ -37,10 +38,20 @@ window.addEventListener('DOMContentLoaded',()=>{
   return 'Chưa có engine đóng gói được xác thực'+(detail?' ('+detail+')':'')+
    '. Chế độ System vẫn hoạt động.';
  }
+ function localZipLabel(){
+  if(!localArchive)return 'ZIP Camoufox được cung cấp';
+  return localArchive.fileName+' (SHA-256 bắt đầu bằng '+localArchive.sha256.slice(0,12)+')';
+ }
+ function localCamoufoxState(status,invalidExisting){
+  if(status?.ready)return 'Camoufox đã kiểm tra hash và sẵn sàng dùng trực tiếp. Proxy chưa được hỗ trợ.';
+  if(status?.binaryVerified)return 'Camoufox đã được kiểm tra nhưng chưa sẵn sàng mở. Hãy bấm Kiểm tra lại.';
+  if(invalidExisting)return 'Camoufox chưa sẵn sàng. Gói đã cài không qua kiểm tra.';
+  return 'Camoufox chưa sẵn sàng. Hãy chọn tệp ZIP engine để cài.';
+ }
  function localZipInstallGuidance(reason){
   const raw=String(reason||'');
   if(/ZIP hash mismatch|Invalid ZIP archive size or path/i.test(raw))
-   return 'Tệp ZIP Camoufox không khớp với gói được hỗ trợ. Hãy chọn lại ZIP đã được cung cấp hoặc liên hệ hỗ trợ để nhận đúng tệp.';
+   return 'Tệp ZIP Camoufox không khớp với gói được hỗ trợ. Hãy chọn '+localZipLabel()+' hoặc liên hệ hỗ trợ để nhận đúng tệp.';
   if(/không đủ dung lượng|ENOSPC/i.test(raw))
    return 'Không đủ dung lượng để cài Camoufox. Hãy giải phóng dung lượng trên ổ cài dữ liệu và thử lại.';
   if(/installation already exists/i.test(raw))
@@ -65,17 +76,16 @@ window.addEventListener('DOMContentLoaded',()=>{
    geckoChoice.value=geckoProvider;
    const availability=await window.api.camoufoxInstallStatus();
    localPinned=availability.mode==='local-pinned';
+   localArchive=localPinned?availability.archive:null;
    releaseAvailable=availability.available&&!availability.alreadyInstalled;
    if(localPinned){
     installButton.textContent='Chọn file ZIP Camoufox';
     installInfo.textContent=availability.invalidExisting?
      'Thư mục engine Camoufox hiện có không vượt qua kiểm tra. Hãy đóng trình duyệt và sao lưu thư mục engine Camoufox trước khi liên hệ hỗ trợ; ứng dụng không tự ghi đè.':
      availability.alreadyInstalled?
-     'Camoufox đã được kiểm tra theo hash của gói. Có thể tạo hồ sơ và mở trình duyệt.':
-     'Chọn file ZIP engine Camoufox 156.0.1 đã được cung cấp. Ứng dụng kiểm tra hash ZIP và từng file; gói không có chữ ký publisher.';
-    geckoResult.textContent=camoufox.ready?
-     'Camoufox đã kiểm tra hash và sẵn sàng dùng trực tiếp. Proxy chưa được hỗ trợ.':
-     'Camoufox chưa sẵn sàng; hãy chọn file ZIP engine để cài.';
+     'Camoufox đã được kiểm tra theo mã băm của gói.':
+     'Chọn '+localZipLabel()+'. Ứng dụng kiểm tra mã băm của ZIP và từng tệp. Gói không có chữ ký nhà phát hành.';
+    geckoResult.textContent=localCamoufoxState(camoufox,availability.invalidExisting);
     result.textContent=bundle.valid?'Engine Chromium đóng gói hợp lệ · '+bundle.version:bundledEngineGuidance(bundle.reason);
     return;
    }
@@ -144,8 +154,9 @@ window.addEventListener('DOMContentLoaded',()=>{
    const result=await window.api.installCamoufoxEngine();
    if(result.canceled)installInfo.textContent='Đã hủy cài đặt.';
    else{
-    installInfo.textContent='Đã cài và xác minh Camoufox '+result.version+
-      '. Khi tạo hồ sơ Camoufox mới, ứng dụng sẽ thử cấp danh tính đã ghim cho hồ sơ. '+
+    installInfo.textContent='Đã cài và xác minh Camoufox '+result.version+'.';
+    if(localPinned)geckoResult.textContent=localCamoufoxState(result.status);
+    else installInfo.textContent+=' Khi tạo hồ sơ Camoufox mới, ứng dụng sẽ thử cấp danh tính đã ghim cho hồ sơ. '+
       'Không tự chuyển hoặc sao chép session giữa các engine.';
     releaseAvailable=false;
    }
@@ -165,8 +176,18 @@ window.addEventListener('DOMContentLoaded',()=>{
    geckoResult.textContent=data.provider==='camoufox'?
     'Đã chọn Camoufox chạy trực tiếp. Chỉ duyệt web thủ công; proxy chỉ mở khi đúng phiên bản đã nghiệm thu.':
     'Đã trở về Firefox đã cài trên máy.';
-  }catch(error){geckoResult.textContent='Không đổi được provider: '+error.message+
-   '. Hãy đóng toàn bộ trình duyệt đang mở rồi thử lại.';}
-  finally{busyState(false);}
+  }catch(error){
+   if(localPinned&&provider==='camoufox'){
+    const message=String(error.message);
+    if(message.includes('Hãy chọn đúng tệp ZIP Camoufox'))
+     geckoResult.textContent='Hãy nhập '+localZipLabel()+' trước khi áp dụng nguồn này.';
+    else if(message.includes('Gói Camoufox đã cài không qua kiểm tra'))
+     geckoResult.textContent=localCamoufoxState(null,true)+' Hãy sao lưu thư mục engine và liên hệ hỗ trợ.';
+    else if(message.includes('Đóng tất cả trình duyệt'))
+     geckoResult.textContent='Hãy đóng tất cả trình duyệt rồi thử lại.';
+    else geckoResult.textContent='Chưa đổi được nguồn Camoufox. Hãy bấm Kiểm tra lại.';
+   }else geckoResult.textContent='Không đổi được nguồn trình duyệt: '+error.message+
+    '. Hãy đóng toàn bộ trình duyệt đang mở rồi thử lại.';
+  }finally{busyState(false);}
  });
 });

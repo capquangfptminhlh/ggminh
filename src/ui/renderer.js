@@ -428,9 +428,9 @@ function setupEventListeners() {
       applyFingerprintToForm(fp);
       const titleEl = document.getElementById('fp-readiness-title');
       if (titleEl) {
-        titleEl.textContent = '✅ Đã tạo vân tay ngẫu nhiên mới thành công!';
+        titleEl.textContent = 'Đã tạo bộ thông số';
         setTimeout(() => {
-          if (titleEl) titleEl.textContent = 'Trạng thái thông số: Đã kích hoạt cấu hình cách ly';
+          if (titleEl) titleEl.textContent = 'Cấu hình trình duyệt';
         }, 2500);
       }
     } catch (err) { console.error('Lỗi tạo vân tay:', err); }
@@ -947,11 +947,11 @@ function renderProfiles() {
     const tr = document.createElement('tr');
     tr.dataset.profileId=profile.id;
     const adStatus = profile.adStatus || 'active';
-    const adBadge = adStatus === 'warming' ? '<span class="lhm-ad-pill is-warming" title="Nuôi via / Ngâm profile">Nuôi via</span>' :
-      adStatus === 'billing' ? '<span class="lhm-ad-pill is-billing" title="Chờ gắn thẻ thanh toán">Chờ add thẻ</span>' :
-      adStatus === 'appeal' ? '<span class="lhm-ad-pill is-appeal" title="Đang kháng nghị checkpoint">Đang kháng</span>' :
-      adStatus === 'ready' ? '<span class="lhm-ad-pill is-ready" title="Sẵn sàng / Dự phòng">Dự phòng</span>' :
-      '<span class="lhm-ad-pill is-active" title="Đang chạy camp chiến dịch">Active</span>';
+    const adBadge = adStatus === 'warming' ? '<span class="lhm-ad-pill is-warming" title="Nhãn quản lý hồ sơ">Nhãn: Chuẩn bị</span>' :
+      adStatus === 'billing' ? '<span class="lhm-ad-pill is-billing" title="Nhãn quản lý hồ sơ">Nhãn: Chờ thanh toán</span>' :
+      adStatus === 'appeal' ? '<span class="lhm-ad-pill is-appeal" title="Nhãn quản lý hồ sơ">Nhãn: Kháng nghị</span>' :
+      adStatus === 'ready' ? '<span class="lhm-ad-pill is-ready" title="Nhãn quản lý hồ sơ">Nhãn: Dự phòng</span>' :
+      '<span class="lhm-ad-pill is-active" title="Nhãn quản lý hồ sơ">Nhãn: Vận hành</span>';
     tr.innerHTML = `
       <td><input type="checkbox" aria-label="Chọn hồ sơ" data-id="${escapeHtml(profile.id)}" ${selectedProfileIds.has(profile.id) ? 'checked' : ''}></td>
       <td data-table-col="id"><code class="profile-id">${escapeHtml(profile.id)}</code></td>

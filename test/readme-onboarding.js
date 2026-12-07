@@ -49,4 +49,20 @@ assert.match(guide, /409/);
 assert.match(readme, new RegExp('aligned at v' + packageVersion.replace(/\./g, '\\.')),
   'README runtime version note must match package.json');
 
+const previewNotes = read('docs/agents/agent-r7/RELEASE-NOTES-v5.8.0-preview.md');
+const { TRIAL_DAYS, TRIAL_MAX_PROFILES } = require('../src/licensing/enforcement');
+const { PINNED_CAMOUFOX_ZIP } = require('../src/engine/camoufoxPinnedManager');
+const packagedAuthority = JSON.parse(read('resources/license-authority/authority.json'));
+const installGuide = read('docs/customer-guide/01-cai-dat-va-kich-hoat.md');
+for (const [label, doc] of [['README', currentDocs], ['Preview notes', previewNotes], ['install guide', installGuide]]) {
+  const plainText = doc.replace(/\*\*/g, '').replace(/\s+/g, ' ');
+  assert.match(plainText, new RegExp(`${TRIAL_DAYS} ngày[, ]*(?:với )?tối đa ${TRIAL_MAX_PROFILES} hồ`), label + ' must state the current trial');
+  if (!packagedAuthority.enabled) {
+    assert.match(doc, /xác minh trực tuyến (?:đang tắt|được tắt)/i, label + ' must state the packaged authority setting');
+  }
+  assert(doc.includes(PINNED_CAMOUFOX_ZIP.fileName), label + ' must identify the supported archive');
+  assert(doc.includes(PINNED_CAMOUFOX_ZIP.sha256), label + ' must distinguish same-name Camoufox archives by SHA-256');
+}
+assert.doesNotMatch(previewNotes, /dùng thử 30 ngày/i, 'Preview notes must not retain the old trial duration');
+
 console.log('PASS authenticated Local API quickstart, current feature claims, customer guide and release warnings');
