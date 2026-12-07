@@ -11,7 +11,7 @@ on:
         type: boolean
         default: false
       source_build_packaged_only:
-        description: Test Preview PR136 installation and engine import on disposable Windows
+        description: Test Preview PR134 to PR136 upgrade on disposable Windows
         type: boolean
         default: false
   pull_request:
@@ -469,6 +469,12 @@ jobs:
           run-id: '46153883672'
           github-token: ${{ github.token }}
           path: ${{ runner.temp }}/source-build-artifact
+      - uses: actions/download-artifact@v4
+        with:
+          name: LHM-Ads-Browser-Windows-x64
+          run-id: '47260341353'
+          github-token: ${{ github.token }}
+          path: ${{ runner.temp }}/pr134-baseline
       - name: Verify installers and stage engine archives
         shell: pwsh
         env:
@@ -482,21 +488,15 @@ jobs:
           if($e.build.runId -ne '47748552879' -or $e.build.windowsInstaller.name -ne $new[0].Name -or $e.build.windowsInstaller.bytes -ne $new[0].Length -or (Get-FileHash $new[0].FullName -Algorithm SHA256).Hash.ToLowerInvariant() -ne $e.build.windowsInstaller.sha256){throw 'Candidate installer mismatch'}
           $merge=gh api "repos/$env:GITHUB_REPOSITORY/commits/$($e.build.commit)" | ConvertFrom-Json
           if($LASTEXITCODE -ne 0 -or @($merge.parents).Count -ne 2 -or $merge.parents[0].sha -ne 'aabdcd596cc9151f9349b8ede713141138163338' -or $merge.parents[1].sha -ne '346585d2ebb2b0e9b711c5b143062e9e681e20e7'){throw 'Candidate merge parent mismatch'}
+          $baseline=@(Get-ChildItem "$env:RUNNER_TEMP/pr134-baseline" -Filter '*.exe' -File -Recurse)
+          if($baseline.Count -ne 1 -or $baseline[0].Length -ne 128261810 -or (Get-FileHash -LiteralPath $baseline[0].FullName -Algorithm SHA256).Hash.ToLowerInvariant() -ne '870891e799881f895bd7a035cc4793227f26875006de0e4675140a043fd7ea38'){throw 'Baseline installer mismatch'}
+          "LHM_BASELINE_INSTALLER=$($baseline[0].FullName)" | Out-File $env:GITHUB_ENV -Encoding utf8 -Append
           $candidate=Join-Path $env:RUNNER_TEMP 'source-build-artifact/camoufox-156.0.1-win.x86_64-lhm-clean508.zip'
           if((Get-FileHash -LiteralPath $candidate -Algorithm SHA256).Hash.ToLowerInvariant() -ne '2d1d7713797dfeca01533a098a1d00ad312bb3d73697ca5f110381ef522fdebb'){throw 'Candidate engine mismatch'}
           "LHM_PINNED_ENGINE=$candidate" | Out-File $env:GITHUB_ENV -Encoding utf8 -Append
           "LHM_CANDIDATE_INSTALLER=$($new[0].FullName)" | Out-File $env:GITHUB_ENV -Encoding utf8 -Append
-      - name: Install candidate into disposable directory
+      - name: Upgrade with previously imported engine and synthetic profile
         shell: pwsh
         run: |
-          $dir=Join-Path $env:RUNNER_TEMP 'pr136-installed-app'
-          $p=Start-Process -FilePath $env:LHM_CANDIDATE_INSTALLER -ArgumentList @('/S',('/D='+$dir)) -Wait -PassThru -WindowStyle Hidden
-          if($p.ExitCode -ne 0){throw 'Candidate install failed'}
-          $exe=Join-Path $dir 'LHM Ads Browser.exe'
-          if(-not (Test-Path -LiteralPath $exe -PathType Leaf)){throw 'Candidate exe missing'}
-          "LHM_PACKAGED_EXE=$exe" | Out-File $env:GITHUB_ENV -Encoding utf8 -Append
-      - name: Test installed candidate and source-backed engine
-        shell: pwsh
-        run: |
-          node tools/test-pr136-packaged.js
-          if($LASTEXITCODE -ne 0){throw 'Candidate packaged test failed'}
+          node tools/test-pr136-upgrade.js
+          if($LASTEXITCODE -ne 0){throw 'Candidate upgrade test failed'}
