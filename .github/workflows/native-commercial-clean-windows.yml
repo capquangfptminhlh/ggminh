@@ -22,8 +22,8 @@ jobs:
     runs-on: windows-2022
     timeout-minutes: 40
     env:
-      LHM_ACCEPTANCE_TAG: lhm-native-v5.8.0
-      LHM_ACCEPTANCE_RELEASE_ID: '473222373'
+      LHM_ACCEPTANCE_TAG: lhm-native-v5.8.1
+      LHM_ACCEPTANCE_RELEASE_ID: '473495026'
 
     steps:
       - uses: actions/checkout@v4
@@ -41,7 +41,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           "NODE_PATH=$(Join-Path $target 'node_modules')" >> $env:GITHUB_ENV
 
-      - name: Download the exact draft installer
+      - name: Download the exact draft and public baseline installers
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
@@ -53,13 +53,17 @@ jobs:
             [string]$release.databaseId -ne $env:LHM_ACCEPTANCE_RELEASE_ID) { throw 'Candidate must match the unpublished draft' }
           $target = Join-Path $env:RUNNER_TEMP 'lhm-native-payload'
           gh release download $env:LHM_ACCEPTANCE_TAG --repo $env:GITHUB_REPOSITORY --dir $target `
-            --pattern 'LHM-Browser-Native-5.8.0-Setup-x64.exe' --pattern 'SHA256SUMS'
+            --pattern 'LHM-Browser-Native-5.8.1-Setup-x64.exe' --pattern 'SHA256SUMS'
           if ($LASTEXITCODE -ne 0) { throw 'Draft installer download failed' }
-          $name = 'LHM-Browser-Native-5.8.0-Setup-x64.exe'
+          $name = 'LHM-Browser-Native-5.8.1-Setup-x64.exe'
           $checksum = (Get-Content -LiteralPath (Join-Path $target 'SHA256SUMS') -Raw).Trim()
           if ($checksum -cnotmatch ('^([a-f0-9]{64})  ' + [regex]::Escape($name) + '$')) { throw 'Checksum record malformed' }
           "LHM_ACCEPTANCE_SHA256=$($Matches[1])" >> $env:GITHUB_ENV
           "LHM_ACCEPTANCE_INSTALLER=$(Join-Path $target $name)" >> $env:GITHUB_ENV
+          $baselineName = 'LHM-Browser-Native-5.8.0-Setup-x64.exe'
+          gh release download lhm-native-v5.8.0 --repo $env:GITHUB_REPOSITORY --dir $target --pattern $baselineName
+          if ($LASTEXITCODE -ne 0) { throw 'Public baseline installer download failed' }
+          "LHM_ACCEPTANCE_BASELINE_INSTALLER=$(Join-Path $target $baselineName)" >> $env:GITHUB_ENV
           $reportDir = Join-Path $env:RUNNER_TEMP 'lhm-native-report'
           New-Item -ItemType Directory -Path $reportDir | Out-Null
           "LHM_ACCEPTANCE_OUT=$reportDir" >> $env:GITHUB_ENV
