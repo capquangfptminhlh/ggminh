@@ -51,8 +51,9 @@ async function sha256(file) {
   return digest.digest('hex');
 }
 
-async function runNsis(executable, args) {
+async function runNsis(executable, args, timeoutMs = 150000) {
   // NSIS takes /D and _?= as the unquoted remainder, even for paths with spaces.
+  const startedAt = performance.now();
   const child = spawn(executable, args, {
     argv0: '"' + executable + '"', windowsVerbatimArguments: true, windowsHide: true,
     cwd: path.dirname(executable), env: appEnvironment(), stdio: 'ignore'
@@ -61,14 +62,16 @@ async function runNsis(executable, args) {
   const timeout = setTimeout(() => {
     timedOut = true;
     child.kill();
-  }, 150000);
+  }, timeoutMs);
   try {
     const [code] = await once(child, 'exit').catch(() => {
       throw new AcceptanceFailure('The silent NSIS process could not be started');
     });
-    check(!timedOut, 'The silent NSIS process timed out');
+    const elapsedSeconds = Math.round((performance.now() - startedAt) / 1000);
+    check(!timedOut, 'The silent NSIS process timed out after ' + elapsedSeconds + ' seconds');
     check(code === 0, Number.isInteger(code) ? 'The silent NSIS process exited with code ' + code :
       'The silent NSIS process ended without an exit code');
+    return elapsedSeconds;
   } finally {
     clearTimeout(timeout);
   }
@@ -236,7 +239,9 @@ async function visitProfile(page, fixture, profile, browserCase, expectedCookie 
   check(['geolocation', 'camera', 'microphone'].every(name => observation.permissions[name] === 'denied'),
     'The browser did not report all three permissions denied');
   await profileAction(page, profile, 'stop').click();
-  await waitFor(async () => !(await snapshot(page)).active.some(item => item.profileId === profile.id), 'the browser profile to close');
+  // The local Firefox run observed a supervised process draining more than 30 seconds after session data was flushed.
+  const closeTimeout = browserCase === 'firefox' ? 60000 : 30000;
+  await waitFor(async () => !(await snapshot(page)).active.some(item => item.profileId === profile.id), 'the browser profile to close', closeTimeout);
 }
 
 async function enterLicense(page, token, accepted) {
@@ -435,7 +440,8 @@ async function main() {
     stage = 'silent same-version reinstall and data continuity';
     await closeApp();
     check(await sha256(installer) === expectedHash, 'The installer bytes changed before the reinstall');
-    await runNsis(installer, installArgs);
+    // electron-builder waits for its old uninstaller before extracting and installing the new payload.
+    report.sameVersionReinstallSeconds = await runNsis(installer, installArgs, 360000);
     checkPersistence(await openApp(_electron), renewed.expiresAt);
     await visitProfile(page, fixture, profiles.get('chrome'), 'chrome', 'qa_mark=chrome');
     pass('Silent same-version reinstall retains the renewed license, profiles and a persisted browser cookie');
