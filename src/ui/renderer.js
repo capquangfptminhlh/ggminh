@@ -52,6 +52,10 @@ const fieldId = document.getElementById('field-id');
 const fieldBrowserEngine = document.getElementById('field-browser-engine');
 const fieldGeckoPath = document.getElementById('field-gecko-path');
 const geckoPathControl = document.getElementById('gecko-path-control');
+const fieldBlockSitePermissions = document.getElementById('field-block-site-permissions');
+const sitePermissionsHelp = document.getElementById('site-permissions-help');
+const sitePermissionsUnavailable = document.getElementById('site-permissions-unavailable');
+let profileSitePermissionsManaged = false;
 const fieldName = document.getElementById('field-name');
 const fieldGroup = document.getElementById('field-group');
 const fieldStartUrl = document.getElementById('field-starturl');
@@ -163,6 +167,19 @@ function identityMetaText(profile) {
   return fp.mode === 'native' || profile.engine === 'gecko' ? 'Thông số trình duyệt gốc' : 'Cấu hình tùy chỉnh';
 }
 window.LHMFirstRunGuide = { provisioningSaveNotice, provisioningActionMessage, provisioningReasonText, identityMetaText };
+
+function supportsSitePermissions() {
+  return ['chromium', 'gecko'].includes(fieldBrowserEngine.value);
+}
+
+function updateSitePermissionsControl() {
+  const supported = supportsSitePermissions();
+  fieldBlockSitePermissions.disabled = !supported && !fieldBlockSitePermissions.checked;
+  sitePermissionsHelp.hidden = !supported;
+  sitePermissionsUnavailable.hidden = supported;
+  fieldBlockSitePermissions.setAttribute('aria-describedby',
+    supported ? sitePermissionsHelp.id : sitePermissionsUnavailable.id);
+}
 
 // Live Camoufox readiness hint inside the profile form. The static note
 // under the engine select cannot say whether THIS machine already has a
@@ -343,9 +360,11 @@ function setupEventListeners() {
     const gecko = fieldBrowserEngine.value !== 'chromium';
     geckoPathControl.hidden = fieldBrowserEngine.value !== 'gecko';
     fpCustomFields.hidden = false;
+    updateSitePermissionsControl();
     updateCamoufoxFormHint();
     renderProfileSignalCoverage();
   });
+  fieldBlockSitePermissions.addEventListener('change', updateSitePermissionsControl);
   for (const control of [fieldProxyType, fieldProxyHost, fieldProxyPort]) {
     control.addEventListener('change', renderProfileSignalCoverage);
   }
@@ -559,6 +578,10 @@ function setupEventListeners() {
       alert('Vui lòng nhập tên Profile');
       return;
     }
+    if (!supportsSitePermissions() && fieldBlockSitePermissions.checked) {
+      alert('Camoufox chưa hỗ trợ tùy chọn này. Bỏ dấu chọn ở tab Thông tin hoặc đổi trình duyệt trước khi lưu.');
+      return;
+    }
 
     const [scrW, scrH] = fieldFpScreen.value.split('x').map(Number);
     const profile = {
@@ -585,6 +608,9 @@ function setupEventListeners() {
           ? currentGeneratedFP : {mode:'native'})
         : selectedFingerprintConfig()
     };
+    if (fieldBlockSitePermissions.checked || profileSitePermissionsManaged) {
+      profile.blockSitePermissions = fieldBlockSitePermissions.checked;
+    }
 
     const original = allProfiles.find(item => item.id === profile.id);
     if (original?.requiresProxySetup && profile.proxy.type === 'direct') {
@@ -672,6 +698,8 @@ async function openProfileModal(existingProfile = null) {
   proxyTestResult.textContent = '';
   const settings = await window.api.getSettings();
   fieldGeckoPath.value = settings.geckoPath || '';
+  profileSitePermissionsManaged = typeof existingProfile?.blockSitePermissions === 'boolean';
+  fieldBlockSitePermissions.checked = existingProfile?.blockSitePermissions === true;
   profileCoverageOriginalEngine = existingProfile
     ? (existingProfile.engine_type === 'camoufox' ? 'camoufox' : existingProfile.engine === 'gecko' ? 'gecko' : 'chromium') : null;
   if (existingProfile) {
@@ -729,6 +757,7 @@ async function openProfileModal(existingProfile = null) {
     });
   }
   geckoPathControl.hidden = fieldBrowserEngine.value !== 'gecko';
+  updateSitePermissionsControl();
   fieldFpMode.disabled = false;
   fpCustomFields.hidden = false;
   await window.LHMProxyCenter?.refreshPresets(existingProfile?.proxy || null);
@@ -942,6 +971,7 @@ function renderProfiles() {
     const isRunning = activeBrowserMap.has(profile.id);
     const activeInfo = activeBrowserMap.get(profile.id);
     const statusInfo = window.LHMProfileStatusPoller.profileStatus(activeInfo,isRunning);
+    const stopPending = activeInfo?.stopping && !activeInfo.waitingForDialog;
     const fp = profile.fingerprint || {};
 
     const tr = document.createElement('tr');
@@ -960,7 +990,7 @@ function renderProfiles() {
       <td data-table-col="engine"><div class="browser-info"><span class="browser-engine">${profile.engine_type==='camoufox'?'Camoufox / Gecko':profile.engine==='gecko'?'Firefox / Gecko':'Chromium'}</span><span class="browser-meta">${escapeHtml(identityMetaText(profile))}</span></div></td>
       <td data-table-col="status"><span class="status-pill ${isRunning ? 'running' : 'stopped'}">${escapeHtml(statusInfo.label)}</span><div class="lhm-status-subtext">${escapeHtml(statusInfo.detail)}</div></td>
       <td><div class="actions-cell">
-        <button type="button" class="btn btn-sm ${isRunning ? 'btn-secondary' : 'btn-primary'} btn-toggle-run" data-id="${escapeHtml(profile.id)}"><span data-lhm-icon="${isRunning ? 'square' : 'play'}"></span>${isRunning ? 'Dừng' : 'Mở'}</button>
+        <button type="button" class="btn btn-sm ${isRunning ? 'btn-secondary' : 'btn-primary'} btn-toggle-run" data-id="${escapeHtml(profile.id)}" ${stopPending ? 'disabled' : ''}><span data-lhm-icon="${isRunning ? 'square' : 'play'}"></span>${isRunning ? 'Dừng' : 'Mở'}</button>
         <button type="button" class="btn btn-sm btn-secondary btn-edit" data-id="${escapeHtml(profile.id)}" title="Sửa hồ sơ"><span data-lhm-icon="edit"></span>Sửa</button>
         <details class="lhm-row-more">
           <summary class="btn btn-sm btn-secondary" title="Thêm thao tác" aria-label="Thêm thao tác cho ${escapeHtml(profile.name)}">⋯</summary>
@@ -988,8 +1018,14 @@ function renderProfiles() {
       const originalHtml = btnToggle.innerHTML;
       btnToggle.textContent = isRunning ? 'Đang dừng...' : '⏳ Đang mở...';
       try {
-        if (isRunning) await window.api.stopBrowser(profile.id);
-        else {
+        if (isRunning) {
+          const stopped = await window.api.stopBrowser(profile.id);
+          if (stopped?.success && stopped.pendingExit && activeBrowserMap.get(profile.id) === activeInfo) {
+            profileStatusPoller?.invalidate();
+            activeBrowserMap.set(profile.id, {...activeInfo,stopping:true});
+            renderProfiles();
+          }
+        } else {
           const licensed=await window.LHMLicenseCenter.ensureProfilesAllowed();
           if(licensed){
             const confirmed = await window.LHMLaunchReadiness.confirm(profile.id);
@@ -1006,10 +1042,10 @@ function renderProfiles() {
         if(!handled)alert('Không thể mở/đóng hồ sơ: ' + error.message);
       }
       finally {
+        await loadProfiles();
         btnToggle.disabled = false;
         btnToggle.innerHTML = originalHtml;
       }
-      await loadProfiles();
       await refreshBehaviorAlerts();
     });
 

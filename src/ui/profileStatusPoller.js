@@ -42,6 +42,7 @@
     }
     if (info?.stopping && info?.slowClosing) return {label:'Đang đóng chậm',
       detail:'Ứng dụng đang chờ trình duyệt đóng để bảo vệ dữ liệu hồ sơ.'};
+    if (info?.stopping) return {label:'Đang đóng',detail:'Vui lòng đợi trình duyệt đóng.'};
     return {label:isRunning?'Đang chạy':'Đã dừng',detail:'Hồ sơ trình duyệt'};
   }
 

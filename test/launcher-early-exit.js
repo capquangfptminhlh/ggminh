@@ -10,19 +10,22 @@ const {profileLockOptions,waitForUnlock}=require('./profile-lock-helpers');
    const store=new Store(dir);
    const profile=store.saveProfile({name:'Early-exit test',engine:'chromium',
      startUrl:'https://example.org',fingerprint:{mode:'native'}});
-   for(const kind of ['exit-before-spawn','exit-after-spawn']){
+   const startupError=new Error('Browser job supervisor timed out');
+   for(const kind of ['exit-before-spawn','exit-after-spawn','error-before-spawn']){
      const launcher=new BrowserLauncher(store,{profileLockOptions,completionVerifier:()=>true,spawnProcess:()=>{
        const proc=new EventEmitter();
        proc.pid=3000;
        proc.kill=()=>true;
        process.nextTick(()=>{
          if(kind==='exit-after-spawn')proc.emit('spawn');
+         if(kind==='error-before-spawn')proc.emit('error',startupError);
          proc.emit('exit',1);
        });
        return proc;
      }});
      launcher.findBrowserBinary=()=>process.execPath;
-     await assert.rejects(()=>launcher.start(profile.id),/Trình duyệt/);
+     await assert.rejects(()=>launcher.start(profile.id),kind==='error-before-spawn'
+       ?error=>error===startupError:/Trình duyệt/);
      assert.strictEqual(launcher.activeProcesses.size,0);
      await waitForUnlock(launcher,profile.id);
      assert.strictEqual(launcher.isBusy(profile.id),false);

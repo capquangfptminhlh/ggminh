@@ -21,6 +21,10 @@ function duplicateTemplate(store, id) {
     name: (original.name.slice(0, 135) + ' - Bản sao'),
     group: original.group,
     engine: original.engine,
+    ...(original.engine_type !== undefined && original.engine_type !== null
+      ? { engine_type: original.engine_type } : {}),
+    ...(typeof original.blockSitePermissions === 'boolean'
+      ? { blockSitePermissions: original.blockSitePermissions } : {}),
     startUrl: original.startUrl,
     startUrls: original.startUrls || [original.startUrl],
     tags: original.tags || [],

@@ -17,6 +17,10 @@ Những gì còn thiếu là **hạ tầng và nghiệm thu thật** — phần 
 
 ## Cập nhật 09/11 tối — có đường bán sớm hơn (phương án A)
 
+Ghi chú ngày 07/12/2026. Thông tin về khóa issuer trong phần này ghi lại
+trạng thái ngày 09/11. Khi cấp giấy phép theo phương án A, dùng issuer
+thương mại khớp với đúng bộ cài theo [sổ tay người bán](../seller-runbook/README.md#1-chuẩn-bị-một-lần).
+
 Khi chuẩn bị, trợ lý tìm thấy hai việc đã làm từ 06/11 mà kế hoạch ban đầu
 chưa tính:
 

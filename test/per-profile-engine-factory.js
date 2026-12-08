@@ -70,6 +70,8 @@ const BrowserLauncher=require('../src/engine/browserLauncher');
   const fullLauncher=new BrowserLauncher(store);
   assert.strictEqual(fullLauncher.engineFactory.select(fox,store.getSettings()).engineType,'camoufox');
   assert.strictEqual(fullLauncher.engineFactory.select(chrome,store.getSettings()).engineType,'chromium');
+  await assert.rejects(()=>factory.launchProfile({...fox,blockSitePermissions:true}),/Camoufox.*quyền website/);
+  assert.strictEqual(calls.length,3,'A profile requesting blocking must not start through an unsupported engine');
   assert(!fs.existsSync(path.join(dir,'camoufox-profiles',fox.id)));
   console.log('Per-profile engine persistence, legacy fallback, provider routing and explicit switch safety passed');
  }finally{fs.rmSync(dir,{recursive:true,force:true});}

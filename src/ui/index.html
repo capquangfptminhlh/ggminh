@@ -1140,6 +1140,14 @@
             <p class="lhm-field-help">Để trống để tự động tìm Firefox trên máy. Proxy HTTP/SOCKS5 có thể được cấu hình qua Proxy Center; tình trạng mạng thực tế cần kiểm tra riêng.</p>
           </div>
           <div class="form-group">
+            <label class="toggle-item" for="field-block-site-permissions">
+              <input type="checkbox" id="field-block-site-permissions" name="blockSitePermissions" aria-describedby="site-permissions-help">
+              <span>Chặn mặc định vị trí, camera và micrô</span>
+            </label>
+            <p id="site-permissions-help" class="lhm-field-help">Áp dụng lần tới khi mở hồ sơ. Các ngoại lệ đã đặt cho từng trang vẫn được giữ. Nếu đã lưu tùy chọn này, bỏ chọn để trình duyệt hỏi với yêu cầu mới.</p>
+            <p id="site-permissions-unavailable" class="lhm-field-warn" role="status" hidden>Camoufox chưa hỗ trợ tùy chọn này.</p>
+          </div>
+          <div class="form-group">
             <label for="field-starturl">Trang khởi động <span class="lhm-label-hint">1–5 URL, mỗi dòng một URL</span></label>
             <textarea id="field-starturl" rows="3" placeholder="https://ads.google.com/">https://ads.google.com/</textarea>
           </div>

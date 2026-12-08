@@ -40,7 +40,15 @@ function spawnJobSupervisor(executable,args,options={}){
  const token=options.jobEvidence?.token||crypto.randomBytes(24).toString('hex');
  const job=options.jobEvidence?.jobName||('Local\\LhmJob-'+token);
  let state='starting',rootCode=null,failed=false,resolveResume=null,rejectResume=null;
- let startupTimer=setTimeout(()=>fail('Browser job supervisor timed out'),startupTimeoutMs);
+ const startupTimeoutMessage='Browser job supervisor timed out';
+ let startupTimer=setTimeout(cancelTimedOutStartup,startupTimeoutMs);
+ function cancelTimedOutStartup(){
+  if(state!=='starting')return;
+  // No RESUME was sent. Give the helper time to acknowledge that its job is empty.
+  state='cancelling';
+  startupTimer=setTimeout(()=>fail(startupTimeoutMessage),Math.min(2000,startupTimeoutMs));
+  try{helper.stdin.end()}catch(_){fail(startupTimeoutMessage)}
+ }
  function fail(message){
   if(failed||proc.jobComplete)return;
   failed=true;state='failed';clearTimeout(startupTimer);
@@ -50,19 +58,24 @@ function spawnJobSupervisor(executable,args,options={}){
  }
  helper.stderr.resume();
  helper.on('error',()=>fail('Browser job supervisor failed'));
- helper.stdin.on('error',()=>fail('Browser job supervisor input failed'));
+ helper.stdin.on('error',()=>{
+  // A closed input pipe does not prevent the abort confirmation on stdout.
+  if(state!=='cancelling')fail('Browser job supervisor input failed');
+ });
  const lines=readline.createInterface({input:helper.stdout,crlfDelay:Infinity});
  lines.on('line',line=>{
   try{
    if(line.length>4096)throw Error();
    const msg=JSON.parse(line);
-   if(state==='starting'&&msg.event==='creating')return;
-   if((state==='starting'||state==='suspended')&&msg.event==='aborted'){
+   if((state==='starting'||state==='cancelling')&&msg.event==='creating')return;
+   if((state==='starting'||state==='suspended'||state==='cancelling')&&msg.event==='aborted'){
+    const message=state==='cancelling'?startupTimeoutMessage:'Browser job supervisor aborted before the browser could run';
     clearTimeout(startupTimer);proc.jobComplete=true;proc.startAborted=true;state='complete';
-    proc.emit('error',Error('Browser job supervisor aborted before the browser could run'));
+    proc.emit('error',Error(message));
     proc.emit('exit',null);return;
    }
-   if(state==='starting'&&msg.event==='started'&&Number.isSafeInteger(msg.pid)&&msg.pid>0){
+   if((state==='starting'||state==='cancelling')&&msg.event==='started'&&Number.isSafeInteger(msg.pid)&&msg.pid>0){
+    if(state==='cancelling')return;
     clearTimeout(startupTimer);proc.pid=msg.pid;state='suspended';proc.emit('spawn');return;
    }
    if(state==='resuming'&&msg.event==='resumed'){
@@ -94,7 +107,9 @@ function spawnJobSupervisor(executable,args,options={}){
    throw Error();
   }catch(_){fail('Browser job supervisor returned invalid state')}
  });
- helper.on('close',()=>{if(!proc.jobComplete)fail('Browser job supervisor ended before job completion')});
+ helper.on('close',()=>{
+  if(!proc.jobComplete)fail(state==='cancelling'?startupTimeoutMessage:'Browser job supervisor ended before job completion');
+ });
  helper.stdin.write(JSON.stringify({job,executable,args,evidence:options.jobEvidence||null,
   stopGraceMs:options.stopGraceMs||10000})+'\n');
  return proc;

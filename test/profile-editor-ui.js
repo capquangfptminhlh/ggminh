@@ -27,6 +27,21 @@ assert(/for="field-name">Tên hồ sơ <span class="lhm-required"/.test(general)
 for (const part of [general, proxy])
   for (const [, id] of part.matchAll(/<(?:input|select|textarea)(?![^>]*type="hidden")[^>]*id="([^"]+)"/g))
     assert(part.includes('for="' + id + '"'), 'label missing for #' + id);
+assert.match(general, /for="field-block-site-permissions">[\s\S]*Chặn mặc định vị trí, camera và micrô/);
+assert.match(general, /type="checkbox" id="field-block-site-permissions" name="blockSitePermissions"/);
+assert.match(general, /Áp dụng lần tới khi mở hồ sơ\. Các ngoại lệ đã đặt cho từng trang vẫn được giữ\./);
+assert.match(general, /bỏ chọn để trình duyệt hỏi với yêu cầu mới/);
+assert.match(general, /Camoufox chưa hỗ trợ tùy chọn này/);
+assert.match(renderer, /profileSitePermissionsManaged = typeof existingProfile\?\.blockSitePermissions === 'boolean'/,
+  'An existing explicit false remains managed');
+assert.match(renderer, /fieldBlockSitePermissions\.checked = existingProfile\?\.blockSitePermissions === true/,
+  'Opening a new or legacy profile clears an old checkbox state');
+assert.match(renderer, /if \(fieldBlockSitePermissions\.checked \|\| profileSitePermissionsManaged\) \{\s*profile\.blockSitePermissions = fieldBlockSitePermissions\.checked;/,
+  'Saving an unchecked legacy profile omits the field while reverting a managed profile saves false');
+assert.match(renderer, /if \(!supportsSitePermissions\(\) && fieldBlockSitePermissions\.checked\) \{[^}]*return;/,
+  'An unsupported engine cannot be saved while blocking is checked');
+assert.match(renderer, /fieldBlockSitePermissions\.disabled = !supported && !fieldBlockSitePermissions\.checked;/,
+  'A checked block can still be cleared after switching to an unsupported engine');
 // No dark-theme inline colours left in the rebuilt tabs.
 for (const part of [general, proxy]) assert(!/style="[^"]*color:/.test(part), 'inline colour in profile dialog');
 // Long Camoufox guidance stays available, folded under "Chi tiết".

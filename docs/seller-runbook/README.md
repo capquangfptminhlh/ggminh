@@ -23,24 +23,19 @@ Tài liệu vận hành nội bộ cho bên bán/cấp license. Mọi lệnh dư
 
 ## 1. Chuẩn bị một lần
 
-> **Khoá phát hành hiện tại (tạo ngày 2026-11-06)**
-> - Khoá riêng (đã mã hoá): `D:\LHM-Keys\license-issuer-private.pem` trên máy chủ dự án.
-> - Mật khẩu: `D:\LHM-Keys\license-issuer-passphrase.dpapi`, mã hoá bằng DPAPI nên chỉ đọc được bằng đúng tài khoản Windows đã tạo nó.
-> - Khoá công khai được biên dịch trong app và trong Worker: vân tay SPKI `725db621…dff0`, được `test/license-trust-anchor.js` ghim.
-> - Sao lưu cả hai file ra ngoài máy. Mất khoá thì phải thay khoá trong app, và mọi license đã cấp sẽ mất hiệu lực.
->
-> Nạp mật khẩu cho phiên PowerShell hiện tại, không hiện ra màn hình:
->
-> ```powershell
-> $s = ConvertTo-SecureString (Get-Content D:\LHM-Keys\license-issuer-passphrase.dpapi -Raw).Trim(); $env:LHM_ISSUER_PASSPHRASE = [Runtime.InteropServices.Marshal]::PtrToStringBSTR([Runtime.InteropServices.Marshal]::SecureStringToBSTR($s))
-> ```
->
+Dùng issuer Ed25519 thương mại do chủ dự án duyệt. Trước khi cấp
+hoặc gia hạn, đối chiếu vân tay SPKI SHA-256 của khóa công khai issuer
+với vân tay của khóa ghim trong đúng bộ cài giao cho khách. Ghi vân tay
+issuer và SHA-256 của bộ cài vào biên bản nghiệm thu.
+
+Issuer của bản Preview chỉ dùng trong vòng đời thử nghiệm Preview.
+[Quy trình khôi phục issuer Preview](../operations/preview-license-issuer-recovery.md)
+
 > **Khi máy chủ license online chưa chạy** (`resources/license-authority/authority.json` có `enabled: false`), app chặn mọi token `owner-sweep` (`owner_sweep_authority_unconfigured`). Lúc đó `license-admin issue` tự cấp `strict`; nếu bạn ghi rõ `owner-sweep`, kết quả sẽ kèm một dòng `warning`.
 
-1. Tạo khóa phát hành Ed25519 đã mã hóa bằng passphrase, lưu ở
-   đường dẫn tuyệt đối ngoài repo. Công cụ quản trị yêu cầu: file
-   khóa là file thường (không phải symlink), dung lượng ≤ 25 KB,
-   đường dẫn tuyệt đối.
+1. Dùng tệp khóa đã mã hóa của issuer đã đối chiếu, lưu ở đường dẫn
+   tuyệt đối ngoài repo. Công cụ quản trị yêu cầu tệp thường (không
+   phải symlink), dung lượng ≤ 25 KB.
 2. Tạo thư mục vận hành ngoài repo chứa: file khóa, `ledger.json`
    (sổ khách hàng), `registry.json` (sổ thu hồi, dùng cho xác minh
    online). Sao lưu thư mục này theo quy trình riêng của bên bán —
@@ -74,7 +69,7 @@ Tài liệu vận hành nội bộ cho bên bán/cấp license. Mọi lệnh dư
      1–12 tháng; bản ghi gia hạn dùng lại gói và giới hạn cũ).
    - `MAX_PROFILES`: giới hạn số hồ sơ của khách.
    - Gói **đúng 30 ngày**: thay `<MONTHS>` bằng `--days 30`, ví dụ:
-     `node tools\license-admin.js issue <LEDGER> <CUSTOMER_ID> pro --days 30 100 <PRIVATE_PEM> owner-sweep`.
+     `node tools\license-admin.js issue <LEDGER> <CUSTOMER_ID> pro --days 30 100 <PRIVATE_PEM> strict`.
      `--days` nhận số nguyên 1–365, mỗi ngày đúng 24 giờ. Không dùng cùng tháng.
      Các lệnh tháng lịch cũ và token đã cấp giữ nguyên ý nghĩa; 1 tháng không
      đồng nghĩa 30 ngày.
@@ -87,8 +82,8 @@ Tài liệu vận hành nội bộ cho bên bán/cấp license. Mọi lệnh dư
      Chọn `strict` nếu muốn máy khách tự khóa đúng ngày hết hạn.
 4. Gửi `token` trong kết quả cho khách qua kênh liên lạc đã thỏa
    thuận, kèm ngày hết hạn (`expiresAt`) để khách đối chiếu. Khách
-   dán token vào mục License — trạng thái đúng là "Đã kích hoạt
-   thành công".
+   dán token vào mục License trên bản cài có mã đã đăng ký. Trạng thái
+   đúng là "Đã kích hoạt thành công".
 5. Ghi lại việc đã gửi token vào quy trình chăm sóc khách riêng của
    bên bán (không ghi token vào ledger — ledger chỉ có metadata).
 
@@ -122,7 +117,9 @@ chuẩn được.
    Vẫn giữ giới hạn tổng thời hạn token không quá 370 ngày tính từ lúc cấp.
 
 3. Gửi token mới cho khách; khách dán thay token cũ trong mục
-   License.
+   License trên cùng bản cài. Khi nghiệm thu, dùng lệnh ở mục này với
+   issuer đã đối chiếu ở mục 1. Xác nhận hạn mới, gói và giới hạn hồ sơ
+   theo [kịch bản license offline `strict`](../release/KICH-BAN-NGHIEM-THU-BAN-DAU.md).
 
 Điều cần nói trước với khách (đúng hành vi phần mềm): gói `strict`
 khóa thao tác vận hành khi hết hạn. Gói `owner-sweep` chỉ khóa thao

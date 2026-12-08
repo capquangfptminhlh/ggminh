@@ -18,7 +18,7 @@ const {execFile}=require('node:child_process');
 const {openIsolationDb,readIsolationValue,writeIsolationValue}=require('./storage-isolation-idb');
 const {inspectServiceWorker}=require('./storage-isolation-service-worker');
 const {withIsolationCleanup}=require('./storage-isolation-cleanup');
-const {evaluateIsolationChecks,processDiagnostics,observeStopCancelled,windowStateSummary,closeSummary}=require('./storage-isolation-checks');
+const {evaluateIsolationChecks,processDiagnostics,observeBrowserExit,observeStopCancelled,windowStateSummary,closeSummary}=require('./storage-isolation-checks');
 const {prepareSyntheticFirefoxProfile,prepareFixtureRoot,writeFixtureReport}=require('./synthetic-firefox-fixture');
 const [outDirArg, bin, engineArg] = process.argv.slice(2);
 const outDir = path.resolve(outDirArg || 'storage-isolation');
@@ -117,24 +117,23 @@ const page = mode => `<!doctype html><meta charset=utf-8><title>iso</title><body
     for (let i = 0; i < 60 && results.length === before; i++) await sleep(500);
     const r = results.length > before ? results[results.length - 1] : { err: 'no result' };
     const proc = instance.activeProcesses.get(profile.id)?.process;
-    const exited = new Promise(res => { if (!proc || proc.exitCode !== null) res(null); else proc.once('exit', (code, signal) => res({ code, signal })); });
-    const stopAt = Date.now();
     const diagnostics={beforeStop:processDiagnostics(instance,profile.id)};
     const observer=observeStopCancelled(proc);
+    const exitObserver=observeBrowserExit(proc);
     try {
       await Promise.resolve().then(() => instance.stop(profile.id)).catch(() => {});
       diagnostics.afterStop=processDiagnostics(instance,profile.id);
-      const exit = await Promise.race([exited, sleep(20000).then(() => 'still running after 20 s')]);
-      const stopToExitMs = Date.now() - stopAt;
-      for (let i = 0; i < 40 && instance.activeProcesses.has(profile.id); i++) await sleep(250);
+      diagnostics.exitWait=await exitObserver.wait(20000);
+      for (let i = 0; i < 40 && instance.isBusy(profile.id); i++) await sleep(250);
       await sleep(2000);
       diagnostics.afterWait=processDiagnostics(instance,profile.id);
       diagnostics.stopCancelledCount=observer.count();
       diagnostics.windowState=windowStateSummary(proc);
       diagnostics.closeSummary=closeSummary(proc);
-      steps.push({ step: label, ...r, httpCacheNetworkFetches: assetHits - hitsBefore, stopToExitMs, exit, diagnostics });
+      const outcome=exitObserver.result()??{exit:null,stopToExitMs:null};
+      steps.push({ step: label, ...r, httpCacheNetworkFetches: assetHits - hitsBefore, ...outcome, diagnostics });
       return r;
-    } finally {observer.dispose()}
+    } finally {observer.dispose();exitObserver.dispose()}
   }
   await visit(A, base + '/set?p=A', 'A writes');
   await visit(B, base + '/read', 'B reads (must be empty)');

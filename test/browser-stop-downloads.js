@@ -143,6 +143,28 @@ function downloadTests(root) {
   assert.deepStrictEqual(prefs.browser, { custom: 1 });
   assert.strictEqual(prefs.download.prompt_for_download, true);
 
+  // Managed defaults must preserve unrelated settings and saved site exceptions.
+  const exceptions = { geolocation: { 'https://example.org:443,*': { setting: 1 } } };
+  prefs.profile = { content_settings: { exceptions }, default_content_setting_values: { notifications: 2 } };
+  fs.writeFileSync(prefsFile, JSON.stringify(prefs));
+  result = applyChromiumDownloadDir(dirA, downloads, 'prof_a', { blockSitePermissions: true });
+  assert.strictEqual(result.changed, true);
+  prefs = JSON.parse(fs.readFileSync(prefsFile, 'utf8'));
+  assert.deepStrictEqual(prefs.profile.default_content_setting_values, {
+    notifications: 2, geolocation: 2, media_stream_camera: 2, media_stream_mic: 2,
+    geolocation_with_options: { approximate: 2, precise: 2 }
+  });
+  assert.deepStrictEqual(prefs.profile.content_settings.exceptions, exceptions);
+  assert.strictEqual(applyChromiumDownloadDir(dirA, downloads, 'prof_a').changed, false);
+  assert.strictEqual(applyChromiumDownloadDir(dirA, downloads, 'prof_a', { blockSitePermissions: true }).changed, false);
+  applyChromiumDownloadDir(dirA, downloads, 'prof_a', { blockSitePermissions: false });
+  prefs = JSON.parse(fs.readFileSync(prefsFile, 'utf8'));
+  assert.deepStrictEqual(prefs.profile.default_content_setting_values, {
+    notifications: 2, geolocation: 3, media_stream_camera: 3, media_stream_mic: 3,
+    geolocation_with_options: { approximate: 3, precise: 3 }
+  });
+  assert.deepStrictEqual(prefs.profile.content_settings.exceptions, exceptions);
+
   // A profile directory copied from another profile is re-pointed.
   prefs.download.default_directory = path.join(downloads, 'prof_other');
   prefs.savefile.default_directory = downloads; // the shared root itself
@@ -185,9 +207,9 @@ function downloadTests(root) {
 
 async function launcherTests(root) {
   const store = new Store(path.join(root, 'app'));
-  const a = store.saveProfile({ name: 'A', engine: 'chromium', proxy: { type: 'direct' } });
+  const a = store.saveProfile({ name: 'A', engine: 'chromium', proxy: { type: 'direct' }, blockSitePermissions: true });
   const b = store.saveProfile({ name: 'B', engine: 'chromium', proxy: { type: 'direct' } });
-  const g = store.saveProfile({ name: 'G', engine: 'gecko', proxy: { type: 'direct' } });
+  const g = store.saveProfile({ name: 'G', engine: 'gecko', proxy: { type: 'direct' }, blockSitePermissions: true });
   const spawned = [], stopped = [];
   const spawnProcess = (bin, args) => {
     const proc = fakeProc(60000 + spawned.length);
@@ -206,18 +228,39 @@ async function launcherTests(root) {
   launcher.findBrowserBinary = () => binary;
   await launcher.start(a.id);
   assert.strictEqual(spawned[0].args[0], '--edge-skip-compat-layer-relaunch', 'Edge must not relaunch itself');
+  const edgeStartupBoostFlag = '--disable-features=msEdgeStartupBoost';
+  assert(spawned[0].args.includes(edgeStartupBoostFlag), 'Managed Edge launches disable Startup Boost');
   binary = binDir + 'chrome.exe';
   await launcher.start(b.id);
   assert(!spawned[1].args.includes('--edge-skip-compat-layer-relaunch'), 'flag is Edge-only');
+  assert(!spawned[1].args.includes(edgeStartupBoostFlag), 'Startup Boost flag is Edge-only');
   await launcher.start(g.id);
   assert(!spawned[2].args.includes('--edge-skip-compat-layer-relaunch'));
+  assert(!spawned[2].args.includes(edgeStartupBoostFlag));
 
   const prefsOf = id => JSON.parse(fs.readFileSync(path.join(store.baseDir, 'profiles', id, 'Default', 'Preferences'), 'utf8'));
   assert.strictEqual(prefsOf(a.id).download.default_directory, path.join(downloadsRoot, a.id));
   assert.strictEqual(prefsOf(b.id).download.default_directory, path.join(downloadsRoot, b.id));
   assert.notStrictEqual(prefsOf(a.id).download.default_directory, prefsOf(b.id).download.default_directory);
-  const geckoJs = fs.readFileSync(path.join(store.baseDir, 'gecko-profiles', g.id, 'user.js'), 'utf8');
+  assert.deepStrictEqual(prefsOf(a.id).profile.default_content_setting_values,
+    { geolocation: 2, media_stream_camera: 2, media_stream_mic: 2,
+      geolocation_with_options: { approximate: 2, precise: 2 } });
+  assert.strictEqual(prefsOf(b.id).profile?.default_content_setting_values, undefined);
+  const geckoFile = path.join(store.baseDir, 'gecko-profiles', g.id, 'user.js');
+  const geckoJs = fs.readFileSync(geckoFile, 'utf8');
   assert(geckoJs.includes(JSON.stringify(path.join(downloadsRoot, g.id))));
+  for (const key of ['geo', 'camera', 'microphone']) {
+    assert(geckoJs.includes(`user_pref("permissions.default.${key}", 2);`));
+  }
+  spawned[2].proc.exit(0);
+  await waitForUnlock(launcher, g.id);
+  store.saveProfile({ id: g.id, name: g.name, blockSitePermissions: false });
+  await launcher.start(g.id);
+  const geckoAsk = fs.readFileSync(geckoFile, 'utf8');
+  for (const key of ['geo', 'camera', 'microphone']) {
+    assert(geckoAsk.includes(`user_pref("permissions.default.${key}", 0);`));
+    assert(!geckoAsk.includes(`user_pref("permissions.default.${key}", 2);`));
+  }
 
   // stop() delegates to the graceful stopper and keeps the lock until exit.
   assert.deepStrictEqual(launcher.stop(a.id), { success: true, pendingExit: true });

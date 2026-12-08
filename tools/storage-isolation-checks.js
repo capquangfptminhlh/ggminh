@@ -34,9 +34,12 @@ function evaluateIsolationChecks({steps,simultaneous,concurrentA,concurrentB,
    sw(aAfterB,'A')&&sw(concurrentA,'A')&&sw(concurrentB,'B')&&
    sw(byLabel('A after concurrent stop'),'A')&&sw(byLabel('B after concurrent stop'),'B')&&
    sw(byLabel('restored A starts without session'),null)&&sw(byLabel('restored B starts without session'),null),
-  httpCacheNotSharedWithB:!!aWrite&&!!bRead&&aWrite.httpCacheNetworkFetches===1&&bRead.httpCacheNetworkFetches===1,
-  httpCachePersistsForA:!!aRestart&&aRestart.httpCacheNetworkFetches===0,
-  stopIsGraceful:completeSteps&&steps.every(s=>s.exit&&s.exit.code===0&&s.stopToExitMs<8000)
+  httpCacheNotSharedWithB:aWrite?.err===null&&bRead?.err===null&&
+   aWrite.httpCacheNetworkFetches===1&&bRead.httpCacheNetworkFetches===1,
+  httpCachePersistsForA:aRestart?.err===null&&aRestart.httpCacheNetworkFetches===0,
+  stopIsGraceful:completeSteps&&steps.every(s=>s.exit?.code===0&&!s.exit.signal&&
+   Number.isFinite(s.stopToExitMs)&&s.stopToExitMs>=0&&s.stopToExitMs<8000&&
+   s.diagnostics?.closeSummary?.forced!==true)
  };
 }
 function processDiagnostics(launcher,id){
@@ -45,6 +48,27 @@ function processDiagnostics(launcher,id){
   dialogBlocked:typeof proc?.dialogBlocked==='boolean'?proc.dialogBlocked:null,
   jobComplete:typeof proc?.jobComplete==='boolean'?proc.jobComplete:null,
   exitCode:Number.isInteger(proc?.exitCode)?proc.exitCode:null,signaled:!!proc?.signalCode};
+}
+function observeBrowserExit(proc,now=()=>performance.now()){
+ const startedAt=now();
+ let result=null,listener;
+ const completed=proc?.exitCode===null?new Promise(resolve=>{
+  listener=(code,signal)=>{
+   result={exit:{code,signal},stopToExitMs:Math.round(now()-startedAt)};
+   resolve('observed');
+  };
+  proc.once('exit',listener);
+ }):Promise.resolve('unavailable');
+ return {
+  async wait(timeoutMs){
+   let timer;
+   try{
+    return await Promise.race([completed,new Promise(resolve=>{timer=setTimeout(()=>resolve('timed-out'),timeoutMs)})]);
+   }finally{clearTimeout(timer)}
+  },
+  result:()=>result,
+  dispose(){if(listener)proc.removeListener('exit',listener)}
+ };
 }
 function observeStopCancelled(proc){
  if(!proc||typeof proc.on!=='function'||typeof proc.removeListener!=='function')
@@ -65,4 +89,4 @@ function closeSummary(proc){
     s.attempts!==s.sent+s.notSent+s.errors||typeof s.forced!=='boolean')return null;
  return {attempts:s.attempts,sent:s.sent,notSent:s.notSent,errors:s.errors,forced:s.forced};
 }
-module.exports={evaluateIsolationChecks,processDiagnostics,observeStopCancelled,windowStateSummary,closeSummary};
+module.exports={evaluateIsolationChecks,processDiagnostics,observeBrowserExit,observeStopCancelled,windowStateSummary,closeSummary};

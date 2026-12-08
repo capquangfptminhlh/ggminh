@@ -30,8 +30,13 @@ const tick=()=>new Promise(resolve=>setImmediate(resolve));
   assert.equal(profileStatus(null,false).label,'Đã dừng');
   assert.equal(profileStatus(null,false).detail,'Hồ sơ trình duyệt');
   assert.equal(profileStatus({waitingForDialog:false,windowState:'clear'},true).label,'Đang chạy');
+  assert.equal(profileStatus({stopping:true,slowClosing:false},true).label,'Đang đóng');
+  assert.match(profileStatus({stopping:true,slowClosing:false},true).detail,/đợi trình duyệt/i);
   assert.equal(profileStatus({stopping:true,slowClosing:true},true).label,'Đang đóng chậm');
   assert.match(profileStatus({stopping:true,slowClosing:true},true).detail,/đang chờ trình duyệt/i);
+  assert.equal(profileStatus({stopping:true,slowClosing:true,waitingForDialog:true,windowState:'dialog'},true).label,'Chờ hộp thoại');
+  assert.equal(profileStatus({stopping:true,slowClosing:true,waitingForDialog:true,windowState:'unknown'},true).label,'Chưa xác minh cửa sổ');
+  assert.equal(differs([{profileId:'x',stopping:true}],[{profileId:'x',stopping:false}]),true);
   assert.equal(differs([{profileId:'x',stopping:true,slowClosing:true}],[{profileId:'x',stopping:true,slowClosing:false}]),true);
   const list=BrowserLauncher.prototype.listActive.call({activeProcesses:new Map([
     ['x',{profileId:'x',engineType:'firefox',process:{dialogBlocked:true,windowState:'unknown',slowClosing:true}}],
@@ -151,6 +156,12 @@ const tick=()=>new Promise(resolve=>setImmediate(resolve));
   assert(renderer.includes('profileStatusPoller.markSnapshotFailed()'));
   assert(renderer.includes('intervalMs: 2000'));
   assert(renderer.includes('LHMProfileStatusPoller.profileStatus(activeInfo,isRunning)'));
+  assert(renderer.includes('const stopPending = activeInfo?.stopping && !activeInfo.waitingForDialog;'),
+    'Disable duplicate Stop during a pending close and allow retry after a blocked close');
+  assert.match(renderer,/btn-toggle-run[^\n]+\$\{stopPending \? 'disabled' : ''\}/);
+  const toggleHandler=renderer.slice(renderer.indexOf("btnToggle.addEventListener('click'"),renderer.indexOf("tr.querySelector('.btn-health')"));
+  assert.match(toggleHandler,/const stopped\s*=\s*await window\.api\.stopBrowser\(profile\.id\);\s*if\s*\(stopped\?\.success && stopped\.pendingExit[\s\S]*?activeBrowserMap\.set\(profile\.id,\s*\{\s*\.\.\.activeInfo,\s*stopping:\s*true\s*\}\)/,
+    'Keep the confirmed closing state even if the subsequent refresh fails');
   assert(!renderer.includes('Vân tay đã được cách ly &amp; tối ưu cho Ads'));
   assert(!renderer.includes('Hồ sơ đã cách ly'));
   assert(!renderer.includes('setInterval(async () => {\n    const activeList'),

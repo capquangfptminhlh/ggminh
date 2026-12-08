@@ -3,9 +3,23 @@
 // Existing store records without engine_type keep their old provider setting.
 const ChromiumAdapter=require('./adapters/ChromiumAdapter');
 const FirefoxAdapter=require('./adapters/FirefoxAdapter');
-const CamoufoxAdapter=require('./adapters/CamoufoxAdapter');
-const NetworkSafetyCheck=require('./NetworkSafetyCheck');
 const SUPPORTED=Object.freeze(['chromium','firefox','camoufox']);
+const NATIVE_BROWSERS=Object.freeze({
+ chrome:Object.freeze({engine:'chromium',engineType:'chromium',executable:'chrome.exe',name:'Google Chrome'}),
+ edge:Object.freeze({engine:'chromium',engineType:'chromium',executable:'msedge.exe',name:'Microsoft Edge'}),
+ firefox:Object.freeze({engine:'gecko',engineType:'firefox',executable:'firefox.exe',name:'Mozilla Firefox'})
+});
+function nativeBrowserSpec(browser){
+ if(typeof browser!=='string'||!Object.hasOwn(NATIVE_BROWSERS,browser))
+  throw Error('Select an installed browser: Chrome, Edge or Firefox.');
+ return NATIVE_BROWSERS[browser];
+}
+function resolveNativeEngineType(profile){
+ const spec=nativeBrowserSpec(profile?.nativeBrowser);
+ if(profile.engine!==spec.engine||profile.engine_type!==spec.engineType)
+  throw Error('Profile browser and engine do not match.');
+ return spec.engineType;
+}
 function resolveEngineType(profile,settings={}){
  if(!profile||typeof profile!=='object'||Array.isArray(profile))
   throw Error('Invalid browser profile');
@@ -23,27 +37,34 @@ function resolveEngineType(profile,settings={}){
  throw Error('Unsupported legacy browser family');
 }
 class EngineFactory{
- constructor(launcher){
+ constructor(launcher,{nativeOnly=false}={}){
   if(!launcher||typeof launcher._launchInstalled!=='function')
    throw Error('EngineFactory needs a BrowserLauncher');
+  this.nativeOnly=nativeOnly===true;
   this.adapters={
    chromium:new ChromiumAdapter(launcher),
-   firefox:new FirefoxAdapter(launcher),
-   camoufox:new CamoufoxAdapter(launcher)
+   firefox:new FirefoxAdapter(launcher)
   };
+  if(!this.nativeOnly){
+   const CamoufoxAdapter=require('./adapters/CamoufoxAdapter');
+   this.adapters.camoufox=new CamoufoxAdapter(launcher);
+  }
  }
  select(profile,settings={}){
-  const type=resolveEngineType(profile,settings);
+  const type=this.nativeOnly?resolveNativeEngineType(profile):resolveEngineType(profile,settings);
   return {engineType:type,adapter:this.adapters[type]};
  }
  async launchProfile(profile,{customUrl}={}){
   const {engineType,adapter}=this.select(profile,
    this.adapters.chromium.launcher.store.getSettings());
   if(engineType==='camoufox'){
+   if(profile.blockSitePermissions===true)
+    throw Error('Camoufox chưa hỗ trợ chặn mặc định quyền website. Chọn Chromium hoặc Firefox để mở với tùy chọn này.');
    const launcher=this.adapters.camoufox.launcher;
    const approvedProxyTypes=launcher.camoufoxPlaywrightController?.enabled===true
      ?launcher.camoufoxPlaywrightController.labApproved===true?['http','socks5']:[]
      :launcher.camoufoxAdapter?.approvedProxyTypes?.()||[];
+   const NetworkSafetyCheck=require('./NetworkSafetyCheck');
    const report=NetworkSafetyCheck.evaluate(profile,{
     approvedProxyTypes,store:launcher.store,proxyVault:launcher.proxyVault
    });
@@ -59,4 +80,4 @@ class EngineFactory{
   return {...result,engineType};
  }
 }
-module.exports={EngineFactory,resolveEngineType,SUPPORTED};
+module.exports={EngineFactory,resolveEngineType,resolveNativeEngineType,nativeBrowserSpec,SUPPORTED};

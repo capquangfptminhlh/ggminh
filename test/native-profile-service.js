@@ -1,0 +1,85 @@
+'use strict';
+
+const assert = require('node:assert/strict');
+const crypto = require('node:crypto');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const {PUBLIC_KEY, signLicense} = require('../src/licensing/manager');
+const {createNativeService, validateEdition} = require('../src/native/service');
+
+const root = fs.mkdtempSync(path.join(os.tmpdir(), 'lhm-native-service-'));
+const {privateKey, publicKey} = crypto.generateKeyPairSync('ed25519');
+const fingerprint = key => crypto.createHash('sha256').update(key.export({format:'der',type:'spki'})).digest('hex');
+const edition = {
+  schema:'lhm.native-edition.v1', mode:'qa', productId:'com.lhmcrm.browser.native.qa',
+  productName:'LHM Browser Native QA', licenseIssuerPublicKeyPem:publicKey.export({format:'pem',type:'spki'}),
+  licenseIssuerSpkiSha256:fingerprint(publicKey)
+};
+
+async function run() {
+  assert.throws(() => validateEdition({...edition, licenseIssuerSpkiSha256:'0'.repeat(64)}));
+  assert.throws(() => validateEdition({...edition, mode:'commercial', productId:'com.lhmcrm.browser.native',
+    productName:'LHM Browser Native', licenseIssuerPublicKeyPem:PUBLIC_KEY,
+    licenseIssuerSpkiSha256:fingerprint(crypto.createPublicKey(PUBLIC_KEY))}));
+
+  let now = Date.parse('2026-12-07T06:00:00Z');
+  const calls = [];
+  const launcherFactory = (store, options) => {
+    assert.equal(options.nativeOnly, true);
+    return {
+      listActive:() => [],
+      start:id => { calls.push(store.getProfile(id)); return {profileId:id}; },
+      stop:id => ({success:true, id}),
+      isBusy:() => false,
+      findNativeBrowserBinary:() => 'installed'
+    };
+  };
+  const options = {storageDir:root, edition, clock:() => now, launcherFactory};
+  const service = createNativeService(options);
+  const initial = service.snapshot();
+  assert.equal(initial.edition,'qa');
+  assert.equal(initial.license.state,'trial');
+  assert.equal(initial.license.maxProfiles,10);
+  assert.deepEqual(initial.engines.map(engine => engine.id),['chrome','edge','firefox']);
+
+  const input = {name:'Fixture', startUrl:'http://127.0.0.1:8123/', nativeBrowser:'firefox', blockSitePermissions:true};
+  assert.throws(() => service.saveProfile({...input, fingerprint:{mode:'custom'}}), /hồ sơ/i);
+  assert.throws(() => service.saveProfile({...input, nativeBrowser:'camoufox'}), /trình duyệt/i);
+  assert.throws(() => service.saveProfile({...input, startUrl:'file:///C:/Windows/win.ini'}), /HTTP/i);
+  const created = service.saveProfile(input);
+  assert.equal(created.nativeBrowser,'firefox');
+  assert.equal(created.blockSitePermissions,true);
+  assert.throws(() => service.saveProfile({...input,id:created.id,nativeBrowser:'edge'}), /hồ sơ mới/i);
+  await service.startProfile(created.id);
+  assert.equal(calls[0].engine_type,'firefox');
+  assert.deepEqual(calls[0].fingerprint,{mode:'native'});
+  assert.deepEqual(calls[0].proxy,{type:'direct'});
+  assert.equal(service.trashProfile(created.id),true);
+  assert.equal(service.snapshot().profiles.length,0);
+  assert.equal(service.snapshot().trash[0].id,created.id);
+  assert.equal(service.restoreProfile(created.id).id,created.id);
+
+  const claims = {version:2,licenseId:'lic_'+'a'.repeat(24),installationId:initial.license.installationId,
+    customer:'Fixture',plan:'starter',maxProfiles:20,features:['profiles'],issuedAt:new Date(now).toISOString(),
+    expiresAt:new Date(now+30*86400000).toISOString(),enforcementMode:'strict'};
+  assert.throws(() => service.activateLicense(signLicense({...claims,enforcementMode:'owner_sweep'},privateKey)), /ngoại tuyến/i);
+  assert.equal(service.activateLicense(signLicense(claims,privateKey)).state,'licensed');
+  const restarted = createNativeService(options);
+  assert.equal(restarted.snapshot().license.state,'licensed');
+  assert.equal(restarted.snapshot().profiles[0].blockSitePermissions,true);
+  const expiredTrash = restarted.saveProfile({...input,name:'Older fixture'});
+  restarted.trashProfile(expiredTrash.id);
+  now+=5*86400000;
+  restarted.trashProfile(created.id);
+  now+=26*86400000;
+  assert.throws(() => restarted.restoreProfile(created.id), error =>
+    /hết hạn/i.test(error.message) && /kích hoạt hoặc gia hạn/i.test(error.message) && !/máy chủ|sao lưu/i.test(error.message));
+  assert.deepEqual(restarted.snapshot().trash.map(item => item.id),[created.id]);
+  assert.throws(() => restarted.restoreProfile(expiredTrash.id), /quá hạn khôi phục/i);
+  assert.throws(() => restarted.saveProfile(input), /hết hạn/i);
+}
+
+run().then(() => console.log('Native profile service: edition, profile lifecycle and offline licensing PASS'))
+  .catch(error => {console.error(error);process.exitCode=1;})
+  .finally(() => fs.rmSync(root,{recursive:true,force:true}));

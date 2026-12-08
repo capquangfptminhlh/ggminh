@@ -1,0 +1,331 @@
+'use strict';
+
+const api = window.lhm;
+const byId = id => document.getElementById(id);
+const browserNames = Object.freeze({ chrome: 'Google Chrome', edge: 'Microsoft Edge', firefox: 'Mozilla Firefox' });
+const dateFormatter = new Intl.DateTimeFormat('vi-VN', { dateStyle: 'medium' });
+const list = byId('profileList');
+const search = byId('searchProfiles');
+const profileDialog = byId('profileDialog');
+const profileName = byId('profileName');
+const profileBrowser = byId('profileBrowser');
+const profileUrl = byId('profileUrl');
+const profileBlock = byId('profileBlock');
+const profileFeedback = byId('profileFormFeedback');
+const workspaceFeedback = byId('workspaceFeedback');
+const licenseFeedback = byId('licenseFeedback');
+const licenseToken = byId('licenseToken');
+const pending = new Set();
+
+let snapshot = null;
+let snapshotRequest = null;
+let lastList = '';
+let lastTrash = '';
+let editing = null;
+let activating = false;
+
+function text(tag, value, className = '') {
+  const element = document.createElement(tag);
+  element.textContent = value;
+  element.className = className;
+  return element;
+}
+
+function feedback(element, message, isError = false) {
+  if (element.textContent !== message) element.textContent = message;
+  const errorState = String(isError);
+  if (element.dataset.error !== errorState) element.dataset.error = errorState;
+}
+
+function errorMessage(error, fallback) {
+  return error?.message?.replace(/^Error invoking remote method '[^']+': (?:Error: )?/, '') || fallback;
+}
+
+function formatDate(value) {
+  if (!value) return '—';
+  const date = new Date(value);
+  return Number.isNaN(date.valueOf()) ? '—' : dateFormatter.format(date);
+}
+
+function makeButton(label, action, profile, callback, { disabled = false, danger = false } = {}) {
+  const button = text('button', label, danger ? 'button danger' : 'button');
+  button.type = 'button';
+  button.dataset.profileId = profile.id;
+  button.dataset.action = action;
+  button.disabled = disabled;
+  button.setAttribute('aria-label', label + ' · ' + profile.name);
+  button.addEventListener('click', callback);
+  return button;
+}
+
+function displayState(session) {
+  if (!session) return ['Đã đóng', ''];
+  if (session.waitingForDialog) return ['Cần kiểm tra cửa sổ', 'closing'];
+  if (session.stopping) return [session.slowClosing ? 'Đang đóng chậm' : 'Đang đóng', 'closing'];
+  return ['Đang mở', 'open'];
+}
+
+function renderProfiles() {
+  if (!snapshot) return;
+  const term = search.value.trim().toLocaleLowerCase('vi');
+  const profiles = snapshot.profiles.filter(profile => profile.name.toLocaleLowerCase('vi').includes(term));
+  const sessions = new Map(snapshot.active.map(session => [session.profileId, session]));
+  const availability = new Map(snapshot.engines.map(engine => [engine.id, engine.available]));
+  const view = JSON.stringify([profiles, snapshot.active, snapshot.engines, [...pending], term]);
+  if (lastList === view) return;
+  lastList = view;
+
+  const previousFocus = document.activeElement?.dataset;
+  let nextFocus;
+  list.replaceChildren(...profiles.map(profile => {
+    const session = sessions.get(profile.id);
+    const busy = pending.has(profile.id);
+    const unavailable = availability.get(profile.nativeBrowser) !== true;
+    const row = text('li', '', 'profile-row');
+    const identity = document.createElement('div');
+    identity.append(text('p', profile.name, 'profile-name'),
+      text('p', browserNames[profile.nativeBrowser] + ' · ' + profile.startUrl, 'profile-meta'));
+    row.append(identity);
+    const [status, tone] = displayState(session);
+    const state = text('span', !session && unavailable ? 'Chưa cài trình duyệt' : status, 'profile-state');
+    state.dataset.tone = tone;
+    row.append(state);
+    const controls = text('div', '', 'row-actions');
+    const runAction = session ? 'stop' : 'start';
+    const runLabel = session ? (session.waitingForDialog ? 'Thử đóng lại' : 'Đóng') : 'Mở';
+    const run = makeButton(runLabel, runAction, profile, () => runProfileAction(profile, runAction),
+      {disabled: busy || (!session && unavailable) || !!(session?.stopping && !session.waitingForDialog)});
+    const edit = makeButton('Sửa', 'edit', profile, () => openEditor(profile), {disabled: busy || !!session});
+    const trash = makeButton('Bỏ vào thùng rác', 'trash', profile, () => runProfileAction(profile, 'trash'),
+      {disabled: busy || !!session, danger: true});
+    controls.append(run, edit, trash);
+    row.append(controls);
+    if (previousFocus?.profileId === profile.id) {
+      nextFocus = [run, edit, trash].find(button => !button.disabled &&
+        (button.dataset.action === previousFocus.action || (button === run && ['start', 'stop'].includes(previousFocus.action))));
+    }
+    return row;
+  }));
+  nextFocus?.focus();
+  byId('profileCount').textContent = term
+    ? profiles.length + ' / ' + snapshot.profiles.length + ' hồ sơ'
+    : snapshot.profiles.length + ' hồ sơ';
+  const empty = byId('emptyProfiles');
+  empty.hidden = profiles.length > 0;
+  empty.textContent = term ? 'Không tìm thấy hồ sơ khớp.' : 'Chưa có hồ sơ. Chọn Tạo hồ sơ để bắt đầu.';
+}
+
+function renderTrash() {
+  const trash = snapshot.trash || [];
+  const view = JSON.stringify([trash, [...pending]]);
+  if (view === lastTrash) return;
+  lastTrash = view;
+  byId('trashCount').textContent = trash.length ? '(' + trash.length + ')' : '';
+  byId('emptyTrash').hidden = trash.length > 0;
+  byId('trashList').replaceChildren(...trash.map(profile => {
+    const row = text('li', '', 'profile-row');
+    const identity = document.createElement('div');
+    identity.append(text('p', profile.name, 'profile-name'), text('p',
+      browserNames[profile.nativeBrowser] + (profile.expiresAt ? ' · Hạn khôi phục ' + formatDate(profile.expiresAt) : ''), 'profile-meta'));
+    row.append(identity, makeButton('Khôi phục', 'restore', profile, () => runProfileAction(profile, 'restore'),
+      { disabled: pending.has(profile.id) }));
+    return row;
+  }));
+}
+
+function renderLicense() {
+  const {license, edition} = snapshot;
+  const trial = license.trialDaysLeft;
+  const labels = {
+    trial: Number.isFinite(trial) ? 'Dùng thử · còn ' + trial + ' ngày' : 'Đang dùng thử',
+    active: 'Đã kích hoạt',
+    licensed: 'Đã kích hoạt',
+    blocked: 'Cần kích hoạt giấy phép',
+    expired: 'Giấy phép đã hết hạn',
+    invalid: 'Giấy phép không hợp lệ',
+    unlicensed: 'Chưa kích hoạt'
+  };
+  const plans = {starter: 'Starter', pro: 'Pro', business: 'Business', trial: 'Dùng thử'};
+  const blockedReasons = {
+    trial_expired: 'Đã hết thời gian dùng thử',
+    expired: 'Giấy phép đã hết hạn',
+    invalid: 'Giấy phép không hợp lệ',
+    offline_only: 'Cần giấy phép ngoại tuyến',
+    clock_error: 'Kiểm tra ngày giờ trên máy'
+  };
+  const editionLabel = byId('edition');
+  editionLabel.textContent = edition === 'qa' ? 'Bản kiểm thử' : 'Bản thương mại';
+  editionLabel.hidden = false;
+  const blockedReason = license.state === 'blocked' ? blockedReasons[license.reason] : null;
+  byId('licenseState').textContent = blockedReason || labels[license.state] || 'Chưa kích hoạt';
+  byId('licensePlan').textContent = plans[license.plan] || license.plan || '—';
+  byId('licenseExpires').textContent = formatDate(license.expiresAt);
+  byId('licenseLimit').textContent = Number.isFinite(license.maxProfiles) ? String(license.maxProfiles) : '—';
+  const installation = byId('installationId');
+  if (installation.value !== (license.installationId || '')) installation.value = license.installationId || '';
+  byId('copyInstallationId').disabled = !license.installationId;
+  byId('activateLicense').disabled = activating;
+}
+
+function renderEngines() {
+  const available = new Set(snapshot.engines.filter(engine => engine.available).map(engine => engine.id));
+  byId('engineStatus').replaceChildren(...Object.entries(browserNames).map(([id, name]) => {
+    const engine = document.createElement('li');
+    const installed = available.has(id);
+    const status = text('span', installed ? 'Có sẵn' : 'Chưa cài', 'engine-availability');
+    status.dataset.ready = String(installed);
+    engine.append(text('span', name), status);
+    return engine;
+  }));
+}
+
+function refreshSnapshot() {
+  if (snapshotRequest) return snapshotRequest;
+  snapshotRequest = Promise.resolve().then(() => api.snapshot()).then(value => {
+    snapshot = value;
+    renderProfiles();
+    renderTrash();
+    renderLicense();
+    renderEngines();
+    byId('newProfile').disabled = false;
+    feedback(byId('connectionStatus'), 'Dữ liệu lưu trên máy');
+  }).catch(error => {
+    feedback(byId('connectionStatus'), errorMessage(error, 'Không thể tải hồ sơ. Đang thử lại…'), true);
+  }).finally(() => {
+    snapshotRequest = null;
+  });
+  return snapshotRequest;
+}
+
+async function refreshAfterAction() {
+  await snapshotRequest;
+  await refreshSnapshot();
+}
+
+const profileActions = {
+  start: { run: id => api.startProfile(id), done: 'Đã yêu cầu mở hồ sơ.', failed: 'Không thể mở hồ sơ.' },
+  stop: { run: id => api.stopProfile(id), done: 'Đã yêu cầu đóng hồ sơ.', failed: 'Không thể đóng hồ sơ.' },
+  trash: { run: id => api.trashProfile(id), done: 'Đã chuyển hồ sơ vào thùng rác.', failed: 'Không thể chuyển hồ sơ vào thùng rác.' },
+  restore: { run: id => api.restoreProfile(id), done: 'Đã khôi phục hồ sơ.', failed: 'Không thể khôi phục hồ sơ.' }
+};
+
+async function runProfileAction(profile, action) {
+  if (pending.has(profile.id)) return;
+  const command = profileActions[action];
+  pending.add(profile.id);
+  renderProfiles();
+  renderTrash();
+  feedback(workspaceFeedback, '');
+  try {
+    await command.run(profile.id);
+    feedback(workspaceFeedback, command.done);
+    await refreshAfterAction();
+  } catch (error) {
+    feedback(workspaceFeedback, errorMessage(error, command.failed), true);
+  } finally {
+    pending.delete(profile.id);
+    renderProfiles();
+    renderTrash();
+  }
+}
+
+function openEditor(profile = null) {
+  editing = profile;
+  byId('formTitle').textContent = profile ? 'Sửa hồ sơ' : 'Tạo hồ sơ';
+  profileName.value = profile?.name || '';
+  profileBrowser.value = profile?.nativeBrowser || snapshot.engines.find(engine => engine.available)?.id || 'chrome';
+  profileBrowser.disabled = !!profile;
+  byId('browserHelp').textContent = profile ? 'Để đổi trình duyệt, tạo hồ sơ mới.' :
+    'Chọn một trình duyệt đã cài trên máy.';
+  profileUrl.value = profile?.startUrl || '';
+  profileBlock.checked = profile?.blockSitePermissions === true;
+  feedback(profileFeedback, '');
+  profileDialog.showModal();
+  profileName.focus();
+}
+
+let saving = false;
+byId('profileForm').addEventListener('submit', async event => {
+  event.preventDefault();
+  if (saving) return;
+  const name = profileName.value.trim();
+  const startUrl = profileUrl.value.trim();
+  if (!name) {
+    feedback(profileFeedback, 'Nhập tên hồ sơ.', true);
+    profileName.focus();
+    return;
+  }
+  try {
+    const url = new URL(startUrl);
+    if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password) throw Error();
+  } catch {
+    feedback(profileFeedback, 'Nhập địa chỉ HTTP hoặc HTTPS đầy đủ, không kèm thông tin đăng nhập.', true);
+    profileUrl.focus();
+    return;
+  }
+
+  const profile = { name, nativeBrowser: profileBrowser.value, startUrl };
+  if (editing) profile.id = editing.id;
+  if (profileBlock.checked || typeof editing?.blockSitePermissions === 'boolean') {
+    profile.blockSitePermissions = profileBlock.checked;
+  }
+
+  saving = true;
+  byId('saveProfile').disabled = true;
+  byId('cancelProfile').disabled = true;
+  feedback(profileFeedback, 'Đang lưu hồ sơ…');
+  try {
+    await api.saveProfile(profile);
+    profileDialog.close();
+    feedback(workspaceFeedback, 'Đã lưu hồ sơ.');
+    await refreshAfterAction();
+  } catch (error) {
+    feedback(profileFeedback, errorMessage(error, 'Không thể lưu hồ sơ.'), true);
+  } finally {
+    saving = false;
+    byId('saveProfile').disabled = false;
+    byId('cancelProfile').disabled = false;
+  }
+});
+
+byId('cancelProfile').addEventListener('click', () => profileDialog.close());
+profileDialog.addEventListener('cancel', event => {
+  if (saving) event.preventDefault();
+});
+byId('newProfile').addEventListener('click', () => openEditor());
+byId('skipLink').addEventListener('click', event => {
+  event.preventDefault();
+  byId('workspace').focus();
+});
+search.addEventListener('input', renderProfiles);
+
+byId('copyInstallationId').addEventListener('click', async () => {
+  try {
+    await api.copyInstallationId();
+    feedback(licenseFeedback, 'Đã sao chép mã cài đặt.');
+  } catch (error) {
+    feedback(licenseFeedback, errorMessage(error, 'Không thể sao chép mã cài đặt.'), true);
+  }
+});
+
+byId('licenseForm').addEventListener('submit', async event => {
+  event.preventDefault();
+  if (activating || !licenseToken.value.trim()) return;
+  activating = true;
+  byId('activateLicense').disabled = true;
+  feedback(licenseFeedback, 'Đang kiểm tra mã kích hoạt…');
+  try {
+    await api.activateLicense(licenseToken.value.trim());
+    licenseToken.value = '';
+    feedback(licenseFeedback, 'Đã kích hoạt giấy phép.');
+    await refreshAfterAction();
+  } catch (error) {
+    feedback(licenseFeedback, errorMessage(error, 'Không thể kích hoạt giấy phép.'), true);
+  } finally {
+    activating = false;
+    byId('activateLicense').disabled = false;
+  }
+});
+
+void refreshSnapshot();
+setInterval(() => { void refreshSnapshot(); }, 2000);

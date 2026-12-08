@@ -20,6 +20,7 @@ try {
   assert.strictEqual(clone.group, original.group);
   assert.deepStrictEqual(clone.fingerprint, { mode: 'native' });
   assert.strictEqual(clone.notes, '');
+  assert(!Object.hasOwn(clone, 'blockSitePermissions'));
   assert(!fs.existsSync(path.join(dir, 'profiles', clone.id)));
   assert.throws(() => duplicateTemplate(store, '../oops'), /Invalid profile ID/);
   assert.throws(() => uniqueIds([]), /1 đến 50/);
@@ -49,5 +50,22 @@ try {
   assert(!csv.includes('PRIVATE-NOTES'));
   assert(!csv.includes('old UA'));
   assert(csv.includes('"proxy.example"'));
+  store.updateSettings({ geckoProvider: 'camoufox' });
+  for (const [engine, engine_type, blockSitePermissions] of [
+    ['chromium', 'chromium', true],
+    ['chromium', 'chromium', false],
+    ['gecko', 'firefox', true]
+  ]) {
+    const source = store.saveProfile({ name: 'Permission template', engine, engine_type, blockSitePermissions });
+    const copy = duplicateTemplate(store, source.id);
+    assert.strictEqual(copy.engine_type, engine_type);
+    assert.strictEqual(copy.blockSitePermissions, blockSitePermissions);
+  }
+  const legacy = store.saveProfile({ name: 'Legacy Gecko template', engine: 'gecko' });
+  delete store.data.profiles.find(profile => profile.id === legacy.id).engine_type;
+  store.saveData();
+  const legacyCopy = duplicateTemplate(store, legacy.id);
+  assert.strictEqual(legacyCopy.engine_type, 'camoufox');
+  assert(!Object.hasOwn(legacyCopy, 'blockSitePermissions'));
   console.log('Control Tower bulk operations, cloning, health and CSV tests passed');
 } finally { fs.rmSync(dir,{recursive:true,force:true}); }

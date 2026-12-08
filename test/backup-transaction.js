@@ -8,11 +8,11 @@ const password='strong backup passphrase 2026';
 const dir=fs.mkdtempSync(path.join(os.tmpdir(),'lhm-backup-transaction-'));
 try {
   const store=new Store(dir),workflows=new WorkflowStore(dir);
-  const profile=store.saveProfile({name:'Source',startUrl:'https://example.com/'});
+  const profile=store.saveProfile({name:'Source',startUrl:'https://example.com/',blockSitePermissions:true});
   workflows.save({name:'QA workflow',profileId:profile.id,hosts:'example.com',
     steps:[{type:'navigate',url:'https://example.com/'},
       {type:'approval',label:'Review'},{type:'fill',selector:'#name',value:'SENSITIVE_INPUT'}]});
-  store.saveProfile({name:'Auth source',proxy:{type:'http',host:'proxy.example',port:8080,
+  store.saveProfile({name:'Auth source',blockSitePermissions:false,proxy:{type:'http',host:'proxy.example',port:8080,
     authProxyId:'px_0123456789abcdef'}});
   const backup=new ConfigBackup(store,workflows);
   const staleWorkflowStore=new WorkflowStore(dir);
@@ -67,6 +67,8 @@ try {
   const imported=store.getProfiles().find(p=>p.name==='Auth source (nhập)');
   assert(imported && imported.requiresProxySetup===true);
   assert.deepStrictEqual(imported.proxy,{type:'direct'});
+  assert.strictEqual(imported.blockSitePermissions,false);
+  assert.strictEqual(store.getProfiles().find(p=>p.name==='Source (nhập)').blockSitePermissions,true);
   assert(!fs.existsSync(path.join(dir,'profiles',imported.id)));
   const newFlow=workflows.list().find(w=>w.profileId!==profile.id);
   assert(newFlow && newFlow.steps[2].value==='');

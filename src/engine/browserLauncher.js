@@ -2,42 +2,52 @@ const { spawn } = require('child_process');
 const fs = require('fs');
 const path = require('path');
 const net = require('net');
-const { generateExtension } = require('./extensionGenerator');
 const { createLaunchArgs, safeWebUrls } = require('./launchArgs');
 const { isolatedPaths, ensureIsolatedDirectory } = require('../privacy/isolation');
 const { updateGeckoProxy, applyGeckoIdentityPrefs } = require('./geckoProxy');
 const { stopBrowserProcess } = require('./processStopper');
 const { applyChromiumDownloadDir, applyGeckoDownloadDir } = require('./downloadDirectory');
-const { applyChromiumWebrtcPolicy } = require('./chromiumWebrtcPolicy');
-const { createPeerGuard } = require('../security/loopbackPeerGuard');
+const { applyGeckoSitePermissionDefaults } = require('./sitePermissionDefaults');
 const { optionsFor, msixFirefoxPath, isWindowsAppsPath, MSIX_FIREFOX_MESSAGE } = require('./browserDiagnostics');
-const {checkProfileSignalChain}=require('../health/signalChain');
-const {launchReadiness}=require('../health/launchReadiness');
-const {EngineFactory,resolveEngineType}=require('./EngineFactory');
-const { cdpAllowed } = require('../security/cdpPolicy');
-const {probeProxy,proxyTarget}=require('./proxyLaunchPreflight');
+const {EngineFactory,resolveEngineType,resolveNativeEngineType,nativeBrowserSpec}=require('./EngineFactory');
 const {acquireProfileLock,hasProfileLock}=require('./profileProcessLock');
 const {spawnJobSupervisor,isJobSupervisor}=require('./jobSupervisor');
 
-function startupUrls(profile,customUrl){
+function startupUrls(profile,customUrl,nativeOnly=false){
+ const defaultUrl=nativeOnly?'https://example.com/':'https://ads.google.com/';
  return safeWebUrls(customUrl?[customUrl]:
-  (Array.isArray(profile.startUrls)&&profile.startUrls.length?profile.startUrls:[profile.startUrl||'https://ads.google.com/']));
+  (Array.isArray(profile.startUrls)&&profile.startUrls.length?profile.startUrls:[profile.startUrl||defaultUrl]));
+}
+
+function validateNativeLaunch(profile){
+ resolveNativeEngineType(profile);
+ const fingerprint=profile.fingerprint;
+ if(fingerprint!==undefined&&(!fingerprint||fingerprint.mode!=='native'||Object.keys(fingerprint).length!==1))
+  throw Error('Native browser profiles use the browser’s default identity settings.');
+ const proxy=profile.proxy;
+ if(profile.requiresProxySetup===true||
+    proxy!==undefined&&(!proxy||Object.keys(proxy).some(key=>key!=='type')||
+      proxy.type!==undefined&&proxy.type!=='direct'))
+  throw Error('Native browser profiles require a direct connection without a proxy.');
+ if(profile.blockSitePermissions!==undefined&&typeof profile.blockSitePermissions!=='boolean')
+  throw Error('Invalid site permission setting.');
 }
 
 class BrowserLauncher {
   constructor(store, { spawnProcess = spawn, proxyVault = null, extensionManager = null,
     stopProcess = stopBrowserProcess, downloadsRoot = null, peerGuardFactory,
-    resourceGuard = null, proxyProbe = probeProxy, profileLockOptions = {},
+    resourceGuard = null, proxyProbe, profileLockOptions = {}, nativeOnly = false,
     completionVerifier = proc => isJobSupervisor(proc) && proc.jobComplete === true } = {}) {
     this.store = store;
+    this.nativeOnly = nativeOnly === true;
     this.proxyVault = proxyVault;
     this.extensionManager = extensionManager;
     this.spawnProcess = spawnProcess===spawn && process.platform==='win32' ? spawnJobSupervisor : spawnProcess;
     this.stopProcess = stopProcess;
     // Only processes we really spawned have PIDs we can vouch for; a custom
     // spawner (tests, embedding) must pass its own guard factory.
-    this.peerGuardFactory = peerGuardFactory !== undefined ? peerGuardFactory
-      : (spawnProcess === spawn ? createPeerGuard : null);
+    this.peerGuardFactory = this.nativeOnly ? null : peerGuardFactory !== undefined ? peerGuardFactory
+      : (spawnProcess === spawn ? require('../security/loopbackPeerGuard').createPeerGuard : null);
     this.pendingStarts = new Map();
     this.activeProcesses = new Map(); // profileId -> { process, port, wsEndpoint, startedAt }
     this.uncertainProfiles = new Set();
@@ -47,11 +57,13 @@ class BrowserLauncher {
     // Downloads/LHM Ads Browser; the default keeps files under app data.
     this.customDownloadsRoot = downloadsRoot;
     this.resourceGuard = resourceGuard;
-    this.proxyProbe = proxyProbe;
+    this.proxyProbe = proxyProbe === undefined && !this.nativeOnly
+      ? require('./proxyLaunchPreflight').probeProxy
+      : proxyProbe;
     this.profileLockOptions = profileLockOptions;
     this.completionVerifier = completionVerifier;
     this.lastResourceAssessment = null;
-    this.engineFactory=new EngineFactory(this);
+    this.engineFactory=new EngineFactory(this,{nativeOnly:this.nativeOnly});
   }
 
   get downloadsRoot() {
@@ -84,6 +96,22 @@ class BrowserLauncher {
     throw new Error(engine === 'gecko'
       ? 'Cannot find Firefox/Gecko. Install Firefox or configure Gecko executable in settings.'
       : 'Cannot find Chromium/Chrome/Edge. Configure Chrome path in settings.');
+  }
+
+  findNativeBrowserBinary(browser) {
+    const spec = nativeBrowserSpec(browser);
+    const {candidates} = optionsFor().find(option => option.id === browser);
+    for (const candidate of candidates) {
+      if(!candidate||!path.isAbsolute(candidate)||isWindowsAppsPath(candidate)||
+          path.basename(candidate).toLowerCase()!==spec.executable) continue;
+      try {
+        if(fs.lstatSync(candidate).isFile()) return candidate;
+      } catch(error) {
+        if(error.code!=='ENOENT'&&error.code!=='ENOTDIR') throw error;
+      }
+    }
+    if(browser==='firefox'&&msixFirefoxPath())throw Error(MSIX_FIREFOX_MESSAGE);
+    throw Error('Cannot find '+spec.name+' in its standard installation folders.');
   }
 
   async findAvailablePort(startPort = 9222) {
@@ -149,6 +177,62 @@ class BrowserLauncher {
       throw new Error(`Profile not found: ${profileId}`);
     }
 
+    if(this.nativeOnly)validateNativeLaunch(profile);
+    else this.checkLegacyLaunchReadiness(profile);
+    // This assessment must stay ahead of engine resolution, authenticated
+    // proxy gateways and process spawn. A missing benchmark is review-only
+    // for an explicitly acknowledged manual launch; all other callers fail
+    // closed until they opt in for that one launch.
+    if(this.resourceGuard?.assess){
+      const assessment=await this.resourceGuard.assess({
+        profile,active:this.listActive()
+      });
+      this.lastResourceAssessment=assessment;
+      if(!assessment?.allowed||
+         (assessment.reviewRequired&&options?.allowResourceReview!==true)){
+        const error=Error(assessment?.reason||'Browser resource assessment blocked launch');
+        error.code=assessment?.code||'RESOURCE_STATUS_INVALID';
+        error.resourceAssessment=assessment||null;
+        throw error;
+      }
+    }
+    if(this.nativeOnly)return this.engineFactory.launchProfile(profile,{customUrl});
+    // Resolve provider using the saved per-profile selection. Never fallback
+    // from a missing Camoufox release into a different browser engine.
+    const proxy=profile.proxy||{type:'direct'};
+    if(resolveEngineType(profile,this.store.getSettings())!=='camoufox'&&
+       proxy.type&&proxy.type!=='direct'&&proxy.type!=='none'){
+      const proxySnapshot=JSON.stringify(proxy);
+      let credentials=null;
+      if(proxy.authProxyId){
+        const saved=this.store.data?.proxies?.find(item=>item.id===proxy.authProxyId);
+        if(!saved||saved.type!==proxy.type||saved.host!==proxy.host||Number(saved.port)!==Number(proxy.port))
+          throw Error('PROXY_UNAVAILABLE: Proxy đã thay đổi, hãy gán lại.');
+        credentials=this.proxyVault?.get?.(proxy.authProxyId);
+        if(!credentials)throw Error('PROXY_UNAVAILABLE: Thiếu thông tin xác thực proxy.');
+      }
+      let available=false;
+      const destination=startupUrls(profile,customUrl)[0];
+      const {proxyTarget}=require('./proxyLaunchPreflight');
+      const target=proxyTarget(destination);
+      try{available=await this.proxyProbe(proxy,{credentials,destination})}catch(_){}
+      if(available!==true)throw Error('PROXY_UNAVAILABLE: Proxy không phản hồi hoặc từ chối kết nối tới '+target.authority+
+        (target.fallbackReason==='http'?' (đích kiểm tra thay thế cho trang HTTP; chưa kiểm tra trang khởi động).':'.'));
+      const current=this.store.getProfile(profile.id);
+      if(!current||JSON.stringify(current.proxy||{})!==proxySnapshot)
+        throw Error('PROXY_UNAVAILABLE: Cấu hình proxy thay đổi trong lúc kiểm tra.');
+      if(!customUrl){
+        let currentDestination;
+        try{currentDestination=startupUrls(current,customUrl)[0]}catch(_){throw Error('PROXY_UNAVAILABLE: Trang khởi động thay đổi trong lúc kiểm tra.')}
+        if(currentDestination!==destination)throw Error('PROXY_UNAVAILABLE: Trang khởi động thay đổi trong lúc kiểm tra.');
+      }
+    }
+    return this.engineFactory.launchProfile(profile,{customUrl});
+  }
+
+  checkLegacyLaunchReadiness(profile) {
+    const {checkProfileSignalChain}=require('../health/signalChain');
+    const {launchReadiness}=require('../health/launchReadiness');
     const preflight=checkProfileSignalChain(profile);
     if(preflight.status==='blocked'){
       const failures=preflight.issues.filter(x=>x.level==='error').map(x=>x.code);
@@ -169,59 +253,18 @@ class BrowserLauncher {
         .map(issue=>issue.code);
       throw Error('Launch readiness blocked: '+codes.join(', '));
     }
-    // This assessment must stay ahead of engine resolution, authenticated
-    // proxy gateways and process spawn. A missing benchmark is review-only
-    // for an explicitly acknowledged manual launch; all other callers fail
-    // closed until they opt in for that one launch.
-    if(this.resourceGuard?.assess){
-      const assessment=await this.resourceGuard.assess({
-        profile,active:this.listActive()
-      });
-      this.lastResourceAssessment=assessment;
-      if(!assessment?.allowed||
-         (assessment.reviewRequired&&options?.allowResourceReview!==true)){
-        const error=Error(assessment?.reason||'Browser resource assessment blocked launch');
-        error.code=assessment?.code||'RESOURCE_STATUS_INVALID';
-        error.resourceAssessment=assessment||null;
-        throw error;
-      }
-    }
-    // Resolve provider using the saved per-profile selection. Never fallback
-    // from a missing Camoufox release into a different browser engine.
-    const proxy=profile.proxy||{type:'direct'};
-    if(resolveEngineType(profile,this.store.getSettings())!=='camoufox'&&
-       proxy.type&&proxy.type!=='direct'&&proxy.type!=='none'){
-      const proxySnapshot=JSON.stringify(proxy);
-      let credentials=null;
-      if(proxy.authProxyId){
-        const saved=this.store.data?.proxies?.find(item=>item.id===proxy.authProxyId);
-        if(!saved||saved.type!==proxy.type||saved.host!==proxy.host||Number(saved.port)!==Number(proxy.port))
-          throw Error('PROXY_UNAVAILABLE: Proxy đã thay đổi, hãy gán lại.');
-        credentials=this.proxyVault?.get?.(proxy.authProxyId);
-        if(!credentials)throw Error('PROXY_UNAVAILABLE: Thiếu thông tin xác thực proxy.');
-      }
-      let available=false;
-      const destination=startupUrls(profile,customUrl)[0];
-      const target=proxyTarget(destination);
-      try{available=await this.proxyProbe(proxy,{credentials,destination})}catch(_){}
-      if(available!==true)throw Error('PROXY_UNAVAILABLE: Proxy không phản hồi hoặc từ chối kết nối tới '+target.authority+
-        (target.fallbackReason==='http'?' (đích kiểm tra thay thế cho trang HTTP; chưa kiểm tra trang khởi động).':'.'));
-      const current=this.store.getProfile(profileId);
-      if(!current||JSON.stringify(current.proxy||{})!==proxySnapshot)
-        throw Error('PROXY_UNAVAILABLE: Cấu hình proxy thay đổi trong lúc kiểm tra.');
-      if(!customUrl){
-        let currentDestination;
-        try{currentDestination=startupUrls(current,customUrl)[0]}catch(_){throw Error('PROXY_UNAVAILABLE: Trang khởi động thay đổi trong lúc kiểm tra.')}
-        if(currentDestination!==destination)throw Error('PROXY_UNAVAILABLE: Trang khởi động thay đổi trong lúc kiểm tra.');
-      }
-    }
-    return this.engineFactory.launchProfile(profile,{customUrl});
   }
 
   async _launchInstalled(profile,customUrl,engine){
     if(!['chromium','gecko'].includes(engine))
       throw Error('Installed runtime cannot handle this engine');
-    const browserBin = this.findBrowserBinary(engine);
+    if(this.nativeOnly){
+      validateNativeLaunch(profile);
+      if(profile.engine!==engine)throw Error('Profile browser and engine do not match.');
+    }
+    const browserBin = this.nativeOnly
+      ? this.findNativeBrowserBinary(profile.nativeBrowser)
+      : this.findBrowserBinary(engine);
     const profileLock=await acquireProfileLock(this.baseDataDir,profile.id,{...this.profileLockOptions,browserPath:browserBin});
     this.uncertainProfiles.delete(profile.id);
     let proc=null;
@@ -238,7 +281,7 @@ class BrowserLauncher {
     }
     // The CDP port is unauthenticated (any local process/user can read the
     // profile's cookies), so it opens only on the explicit automation opt-in.
-    const port = engine === 'chromium' && cdpAllowed(this.store.getSettings()) ?
+    const port = !this.nativeOnly && engine === 'chromium' && require('../security/cdpPolicy').cdpAllowed(this.store.getSettings()) ?
       await this.findAvailablePort(9222 + Math.floor(Math.random() * 500)) : null;
 
     // Gecko and Chromium must never share browser profile files.
@@ -249,7 +292,7 @@ class BrowserLauncher {
     // Apply Gecko proxy preferences after the credential gateway is ready.
 
     let gateway=null, peerGuard=null;
-    let effectiveProxy=profile.proxy || {type:'direct'};
+    let effectiveProxy=this.nativeOnly?{type:'direct'}:profile.proxy || {type:'direct'};
     if(effectiveProxy.authProxyId){
       const proxyId=effectiveProxy.authProxyId;
       if(!this.proxyVault)throw Error('Kho mật khẩu proxy chưa được khởi tạo');
@@ -276,35 +319,42 @@ class BrowserLauncher {
     }
     try {
     let extDir = null;
-    if (engine === 'chromium' && profile.fingerprint?.mode !== 'native') {
+    if (!this.nativeOnly && engine === 'chromium' && profile.fingerprint?.mode !== 'native') {
       extDir = ensureIsolatedDirectory(this.baseDataDir, paths.extensionDir);
-      generateExtension(profile, extDir);
+      require('./extensionGenerator').generateExtension(profile, extDir);
     }
-    const startUrls = startupUrls(profile,customUrl);
+    const startUrls = startupUrls(profile,customUrl,this.nativeOnly);
     if (engine === 'gecko') {
-      updateGeckoProxy(profileDir, effectiveProxy);
-      applyGeckoIdentityPrefs(profileDir, profile);
+      updateGeckoProxy(profileDir, effectiveProxy, {nativeOnly:this.nativeOnly});
+      if (!this.nativeOnly) applyGeckoIdentityPrefs(profileDir, profile);
       applyGeckoDownloadDir(profileDir, this.downloadsRoot, profile.id);
+      applyGeckoSitePermissionDefaults(profileDir, profile.blockSitePermissions);
     } else {
-      applyChromiumDownloadDir(profileDir, this.downloadsRoot, profile.id);
-      applyChromiumWebrtcPolicy(profileDir, {
+      applyChromiumDownloadDir(profileDir, this.downloadsRoot, profile.id, {
+        blockSitePermissions: profile.blockSitePermissions
+      });
+      if (!this.nativeOnly) require('./chromiumWebrtcPolicy').applyChromiumWebrtcPolicy(profileDir, {
         proxied: !!(effectiveProxy.host && effectiveProxy.type !== 'direct')
       });
     }
-    const localExtensions=engine==='chromium' && this.extensionManager
+    const localExtensions=!this.nativeOnly && engine==='chromium' && this.extensionManager
       ? this.extensionManager.getEnabledPaths(profile.id) : [];
     const args = createLaunchArgs({
       engine, profileDir, urls: startUrls, fingerprint: profile.fingerprint || {},
-      proxy: effectiveProxy, extensionDir: extDir, extensionDirs:localExtensions, port
+      proxy: effectiveProxy, extensionDir: extDir, extensionDirs:localExtensions, port,
+      nativeOnly:this.nativeOnly
     });
     // Edge on Windows relaunches itself into a new process and the one we
     // spawned exits at once: the app then loses track of a running browser
     // and stop() cannot reach it (15 orphan processes per profile measured).
-    if (engine === 'chromium' && path.basename(browserBin).toLowerCase() === 'msedge.exe')
-      args.unshift('--edge-skip-compat-layer-relaunch');
+    if (engine === 'chromium' && path.basename(browserBin).toLowerCase() === 'msedge.exe') {
+      // Startup Boost can leave an Edge process in the managed job after the
+      // last window closes, keeping the profile locked. Limit this to our launch.
+      args.unshift('--edge-skip-compat-layer-relaunch', '--disable-features=msEdgeStartupBoost');
+    }
 
     console.log(`[BrowserLauncher] Launching ${profile.name} (${profile.id}) on port ${port}...`);
-    const rawTz = profile.proxy?.timezone || profile.fingerprint?.timezone;
+    const rawTz = this.nativeOnly ? null : profile.proxy?.timezone || profile.fingerprint?.timezone;
     let validTz = null;
     if (typeof rawTz === 'string' && rawTz.length > 0 && rawTz.length <= 80) {
       try { new Intl.DateTimeFormat('en-US', { timeZone: rawTz }); validTz = rawTz; } catch (_) {}
@@ -355,8 +405,8 @@ class BrowserLauncher {
     });
     proc.on('error',error=>{
       // After spawn an error does not prove the browser has exited.
-      if(!spawned&&!exited)onExited(null);
       if(!spawned&&settleStart)settleStart(error);
+      if(!spawned&&!exited)onExited(null);
     });
     const startResult=new Promise((resolve,reject)=>{
       settleStart=error=>error?reject(error):resolve();
@@ -374,6 +424,7 @@ class BrowserLauncher {
     const instanceInfo = {
       profileId: profile.id, engine, name: profile.name,
       engineType:engine==='gecko'?'firefox':'chromium',
+      ...(this.nativeOnly?{nativeBrowser:profile.nativeBrowser}:{}),
       port, pid: proc.pid, startedAt: new Date().toISOString(), wsEndpoint: null
     };
     this.activeProcesses.set(profile.id, { process: proc, stopping: false, ...instanceInfo });
@@ -456,6 +507,7 @@ class BrowserLauncher {
         engine: info.engine || 'chromium',
         provider:info.provider||(info.engine==='gecko'?'firefox':'chromium'),
         engineType:info.engineType||resolveEngineType(info,this.store.getSettings()),
+        ...(this.nativeOnly?{nativeBrowser:info.nativeBrowser}:{}),
         name: info.name,
         port: info.port,
         pid: info.pid,

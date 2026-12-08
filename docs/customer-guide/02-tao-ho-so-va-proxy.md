@@ -18,6 +18,17 @@ theo phiên đăng nhập (cookie, dữ liệu duyệt) của engine cũ.
 **Trang khởi động** (1–5 URL, mỗi dòng một URL), **Tag** (tối đa 8) và
 **Ghi chú** nếu cần.
 
+### Quyền vị trí, camera và micrô
+
+Trong bản có tùy chọn này, mở tab **Thông tin chung** của hồ sơ Chrome,
+Edge hoặc Firefox rồi chọn **Chặn mặc định vị trí, camera và micrô**.
+Lưu hồ sơ và mở lại để trình duyệt áp dụng thiết lập. Để yêu cầu mới
+trở về chế độ hỏi trước, bỏ chọn, lưu và mở lại hồ sơ.
+
+Các quyền đã cấp riêng cho từng website và chính sách do tổ chức quản
+lý vẫn có thể được trình duyệt ưu tiên. Hồ sơ cũ giữ thiết lập hiện có
+đến khi bạn đặt tùy chọn. Camoufox chưa hỗ trợ tính năng này.
+
 ### Danh tính đã ghim cho hồ sơ Camoufox (chế độ thông số gốc)
 
 Khi tạo hồ sơ Camoufox ở chế độ thông số gốc, ứng dụng sẽ thử **sinh

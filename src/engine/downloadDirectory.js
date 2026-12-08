@@ -15,8 +15,9 @@
  */
 const fs = require('fs');
 const path = require('path');
-const { assertProfileId } = require('../privacy/isolation');
+const { assertProfileId, rejectSymlinks } = require('../privacy/isolation');
 const { writeManagedUserJsBlock } = require('./geckoProxy');
+const { setChromiumSitePermissionDefaults } = require('./sitePermissionDefaults');
 
 const GECKO_BEGIN = '// LHM_MANAGED_DOWNLOADS_BEGIN';
 const GECKO_END = '// LHM_MANAGED_DOWNLOADS_END';
@@ -52,12 +53,13 @@ function shouldReplace(current, own, downloadsRoot) {
   return samePath(current, downloadsRoot) || isInside(downloadsRoot, current);
 }
 
-function applyChromiumDownloadDir(profileDir, downloadsRoot, profileId) {
+function applyChromiumDownloadDir(profileDir, downloadsRoot, profileId, { blockSitePermissions } = {}) {
   if (!path.isAbsolute(profileDir)) throw Error('Profile directory must be absolute');
   const own = ensureRealDirectory(profileDownloadDir(downloadsRoot, profileId));
   const defaultDir = path.join(profileDir, 'Default');
-  fs.mkdirSync(defaultDir, { recursive: true });
   const file = path.join(defaultDir, 'Preferences');
+  rejectSymlinks(profileDir, file);
+  fs.mkdirSync(defaultDir, { recursive: true });
   let prefs = {};
   if (fs.existsSync(file)) {
     const stat = fs.lstatSync(file);
@@ -84,6 +86,8 @@ function applyChromiumDownloadDir(profileDir, downloadsRoot, profileId) {
   if (shouldReplace(savefile.default_directory, own, downloadsRoot)) {
     savefile.default_directory = own; changed = true;
   }
+  // Publish both changes together so the browser never reads partial settings.
+  changed = setChromiumSitePermissionDefaults(prefs, blockSitePermissions) || changed;
   if (!changed) return { file, directory: download.default_directory, changed: false };
   prefs.download = download; prefs.savefile = savefile;
   const temp = file + '.' + process.pid + '.tmp';

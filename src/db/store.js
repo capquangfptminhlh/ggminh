@@ -1,10 +1,9 @@
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
-const { validateProxy } = require('../health/profileHealth');
+const { validateProxy } = require('../health/proxyValidation');
 const { safeWebUrls } = require('../engine/launchArgs');
-const {resolveEngineType,SUPPORTED}=require('../engine/EngineFactory');
-const {hasIdentityCollision}=require('../engine/camoufoxIdentity');
+const {resolveEngineType,nativeBrowserSpec,SUPPORTED}=require('../engine/EngineFactory');
 const {rejectSymlinks}=require('../privacy/isolation');
 const {withProfileMutationLock,acquireProfileMutationLock}=require('../engine/profileProcessLock');
 function cleanTags(input) {
@@ -177,6 +176,9 @@ class Store {
     const id = input.id ? assertId(input.id) : 'pb_' + crypto.randomUUID().replace(/-/g, '').slice(0, 12);
     if(!this.mutationLocks?.has(id.toLowerCase()))
       return this.withProfileMutation(id,()=>this.saveProfile({...input,id},options));
+    const hasSitePermissionsPreference = Object.hasOwn(input, 'blockSitePermissions');
+    if (hasSitePermissionsPreference && typeof input.blockSitePermissions !== 'boolean')
+      throw new Error('blockSitePermissions must be a boolean');
     const name = String(input.name || '').trim();
     if (!name || name.length > 160) throw new Error('Profile name must be 1–160 characters');
     const existingIndex = this.data.profiles.findIndex(p => p.id === id);
@@ -207,22 +209,40 @@ class Store {
     if(existingIndex<0 && this.licensePolicy && options.recovery!==true)
       this.licensePolicy.assertCapacity(this.data.profiles.length,1);
     const old = existingIndex >= 0 ? this.data.profiles[existingIndex] : {};
+    const nativeBrowser=input.nativeBrowser===undefined?old.nativeBrowser:input.nativeBrowser;
+    const nativeSpec=nativeBrowser===undefined?null:nativeBrowserSpec(nativeBrowser);
+    if(old.nativeBrowser!==undefined&&nativeBrowser!==old.nativeBrowser)
+      throw Error('Create a new profile to use a different browser.');
+    if(nativeSpec&&existingIndex>=0&&old.nativeBrowser===undefined){
+      // A legacy Chromium directory does not identify which vendor wrote it.
+      for(const folder of PROFILE_DATA_ROOTS){
+        const directory=path.join(this.baseDir,folder,id);
+        try{
+          fs.lstatSync(directory);
+          throw Error('Create a new profile to choose a browser for existing browser data.');
+        }catch(error){
+          if(error.code!=='ENOENT')throw error;
+        }
+      }
+    }
     const engineFamily=input.engine===undefined
       ? input.engine_type!==undefined
         ? input.engine_type==='chromium'?'chromium':'gecko'
-        : (old.engine==='gecko'?'gecko':'chromium')
+        : nativeSpec?.engine??(old.engine==='gecko'?'gecko':'chromium')
       : input.engine;
     if(!['chromium','gecko'].includes(engineFamily))
       throw Error('Invalid browser engine family');
-    let type=input.engine_type===undefined
-      ? existingIndex<0
+    const type=input.engine_type===undefined ? (nativeSpec?.engineType??(
+      existingIndex<0
         ? resolveEngineType({engine:engineFamily},this.data.settings||{})
         : input.engine!==undefined&&input.engine!==old.engine
           ? engineFamily==='gecko'?'firefox':'chromium'
           : old.engine_type||resolveEngineType({
               engine:engineFamily
             },this.data.settings||{})
-      : input.engine_type;
+    )) : input.engine_type;
+    if(nativeSpec&&(nativeSpec.engine!==engineFamily||nativeSpec.engineType!==type))
+      throw Error('Profile browser and engine do not match.');
     if(!SUPPORTED.includes(type))throw Error('Invalid engine_type');
     if((type==='chromium'?'chromium':'gecko')!==engineFamily)
       throw Error('Browser engine family and engine_type disagree');
@@ -254,12 +274,14 @@ class Store {
             ? { authProxyId } : {}) };
     const chosenUrls = input.startUrls !== undefined ? input.startUrls :
       input.startUrl !== undefined ? [input.startUrl] :
-      old.startUrls?.length ? old.startUrls : [old.startUrl || 'https://ads.google.com/'];
+      old.startUrls?.length ? old.startUrls : [old.startUrl || (nativeSpec?'https://example.com/':'https://ads.google.com/')];
     const startUrls = safeWebUrls(chosenUrls);
     const tags = cleanTags(input.tags === undefined ? (old.tags || []) : input.tags);
     const now = new Date().toISOString();
     const result = {
       ...old, id, name,
+      ...(hasSitePermissionsPreference ? { blockSitePermissions: input.blockSitePermissions } : {}),
+      ...(nativeSpec ? {nativeBrowser} : {}),
       // A partial edit must preserve the selected engine, especially
       // when clients POST only {id, name} through the Local API.
       engine:engineFamily,engine_type:type,
@@ -303,6 +325,7 @@ class Store {
             delete fp.identity; // a save can never create a pin
           }
         } else if (fp.identity !== undefined && options.allowIdentity === true && options.recovery !== true) {
+          const {hasIdentityCollision}=require('../engine/camoufoxIdentity');
           if (hasIdentityCollision(fp.identity, this.data.profiles, id)) {
             throw new Error('CAMOUFOX_IDENTITY_COLLISION: Refusing to reuse an existing profile identity on another profile');
           }

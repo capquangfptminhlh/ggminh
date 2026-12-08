@@ -1,7 +1,7 @@
 const crypto = require('crypto');
 const fs = require('fs');
 const path = require('path');
-const { validateProxy } = require('../health/profileHealth');
+const { validateProxy } = require('../health/proxyValidation');
 
 const GECKO_GPU_POOL = Object.freeze([
   { vendor: 'Google Inc. (NVIDIA)', renderer: 'ANGLE (NVIDIA, NVIDIA GeForce RTX 3060 Direct3D11 vs_5_0 ps_5_0, D3D11)' },
@@ -143,9 +143,11 @@ function writeManagedUserJsBlock(profileDir, begin, end, body, label = 'proxy') 
   return { file, bytes: Buffer.byteLength(output) };
 }
 
-function updateGeckoProxy(profileDir, proxy) {
+function updateGeckoProxy(profileDir, proxy, {nativeOnly=false}={}) {
+  // Stock Firefox direct mode only needs to disable the system proxy.
+  if(nativeOnly&&proxy?.type!=='direct')throw Error('Native Firefox requires a direct connection.');
   // Build and validate first, before touching the user's on-disk Firefox profile.
-  const body = preferencesFor(proxy);
+  const body = nativeOnly?'user_pref("network.proxy.type", 0);':preferencesFor(proxy);
   const result = writeManagedUserJsBlock(profileDir, BEGIN, END, body, 'proxy');
   return { file: result.file, type: proxy?.type || 'direct', bytes: result.bytes };
 }

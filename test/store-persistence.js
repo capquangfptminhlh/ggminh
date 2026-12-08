@@ -82,6 +82,24 @@ try{
   }
   const result=store.saveProfile({...p,name:'Persisted edit'});
   assert.strictEqual(result.name,'Persisted edit');
-  assert.strictEqual(new Store(dir).getProfile(p.id).name,'Persisted edit');
+  const reopened = new Store(dir).getProfile(p.id);
+  assert.strictEqual(reopened.name,'Persisted edit');
+  assert(!Object.hasOwn(reopened,'blockSitePermissions'));
+  for (const blockSitePermissions of [true,false]) {
+    const saved = store.saveProfile({name:'Site permission preference',blockSitePermissions});
+    assert.strictEqual(saved.blockSitePermissions,blockSitePermissions);
+    const edited = store.saveProfile({id:saved.id,name:'Edited permission preference'});
+    assert.strictEqual(edited.blockSitePermissions,blockSitePermissions);
+    assert.strictEqual(new Store(dir).getProfile(saved.id).blockSitePermissions,blockSitePermissions);
+  }
+  store.saveProfile({id:p.id,name:p.name,blockSitePermissions:true});
+  store.saveProfile({id:p.id,name:p.name,blockSitePermissions:false});
+  assert.strictEqual(new Store(dir).getProfile(p.id).blockSitePermissions,false);
+  const beforeInvalidPermission = fs.readFileSync(store.dbFile,'utf8');
+  for (const invalid of [null,undefined,0,1,'false','true']) {
+    assert.throws(()=>store.saveProfile({id:p.id,name:p.name,blockSitePermissions:invalid}),
+      /blockSitePermissions.*boolean/);
+  }
+  assert.strictEqual(fs.readFileSync(store.dbFile,'utf8'),beforeInvalidPermission);
   console.log('Profile create/edit/delete and settings rollback on disk failure passed');
 }finally{fs.rmSync(dir,{recursive:true,force:true});}

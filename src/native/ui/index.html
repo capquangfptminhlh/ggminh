@@ -1,0 +1,126 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; base-uri 'none'; form-action 'none'">
+  <title>LHM · Hồ sơ trình duyệt</title>
+  <link rel="stylesheet" href="style.css">
+  <script src="renderer.js" defer></script>
+</head>
+<body>
+  <a id="skipLink" class="skip-link" href="#workspace">Đến nội dung chính</a>
+  <header class="app-header">
+    <div class="header-inner">
+      <div class="brand"><span class="brand-mark" aria-hidden="true">LH</span><span>LHM Browser</span></div>
+      <div class="header-status">
+        <span id="edition" class="edition" hidden></span>
+        <span id="connectionStatus" class="muted" role="status">Đang tải dữ liệu cục bộ…</span>
+      </div>
+    </div>
+  </header>
+
+  <main class="workspace" id="workspace" tabindex="-1">
+    <div class="main-heading">
+      <div>
+        <h1>Hồ sơ trình duyệt</h1>
+        <p class="muted">Mỗi hồ sơ lưu phiên duyệt và dữ liệu trang web riêng trên máy này.</p>
+      </div>
+      <button id="newProfile" class="button primary" type="button" disabled>Tạo hồ sơ</button>
+    </div>
+
+    <div class="workspace-grid">
+      <section class="panel profiles-panel" aria-labelledby="profileHeading">
+        <div class="panel-header profile-header">
+          <div>
+            <h2 id="profileHeading">Danh sách hồ sơ</h2>
+            <p id="profileCount" class="muted"></p>
+          </div>
+          <label class="search" for="searchProfiles">
+            <span>Tìm theo tên hồ sơ</span>
+            <input id="searchProfiles" type="search" autocomplete="off">
+          </label>
+        </div>
+        <p id="workspaceFeedback" class="feedback" role="status" aria-live="polite"></p>
+        <ul id="profileList" class="profile-list" aria-labelledby="profileHeading"></ul>
+        <p id="emptyProfiles" class="empty">Đang tải hồ sơ…</p>
+
+        <details class="trash">
+          <summary>Thùng rác <span id="trashCount" class="muted"></span></summary>
+          <p id="emptyTrash" class="muted">Thùng rác trống.</p>
+          <ul id="trashList" class="profile-list trash-list" aria-label="Hồ sơ trong thùng rác"></ul>
+        </details>
+      </section>
+
+      <aside class="sidebar">
+        <section class="panel license-panel" aria-labelledby="licenseHeading">
+          <div class="panel-header">
+            <h2 id="licenseHeading">Giấy phép</h2>
+            <p id="licenseState" class="license-state">Đang kiểm tra…</p>
+          </div>
+          <dl class="license-details">
+            <div><dt>Gói</dt><dd id="licensePlan">—</dd></div>
+            <div><dt>Hết hạn</dt><dd id="licenseExpires">—</dd></div>
+            <div><dt>Giới hạn hồ sơ</dt><dd id="licenseLimit">—</dd></div>
+          </dl>
+          <div class="license-identity">
+            <label for="installationId">Mã cài đặt</label>
+            <div class="input-with-action">
+              <input id="installationId" type="text" readonly spellcheck="false">
+              <button id="copyInstallationId" class="button" type="button" disabled>Sao chép</button>
+            </div>
+          </div>
+          <form id="licenseForm" class="license-form">
+            <label for="licenseToken">Mã kích hoạt</label>
+            <input id="licenseToken" type="password" autocomplete="off" spellcheck="false" required>
+            <button id="activateLicense" class="button primary" type="submit" disabled>Kích hoạt giấy phép</button>
+          </form>
+          <p id="licenseFeedback" class="feedback" role="status" aria-live="polite"></p>
+        </section>
+
+        <section class="panel browser-panel" aria-labelledby="engineHeading">
+          <div class="panel-header">
+            <h2 id="engineHeading">Trình duyệt trên máy</h2>
+          </div>
+          <ul id="engineStatus" class="engine-list" aria-labelledby="engineHeading"></ul>
+        </section>
+      </aside>
+    </div>
+  </main>
+
+  <dialog id="profileDialog" aria-labelledby="formTitle">
+    <form id="profileForm" class="dialog-form">
+      <h2 id="formTitle">Tạo hồ sơ</h2>
+      <div class="field">
+        <label for="profileName">Tên hồ sơ</label>
+        <input id="profileName" maxlength="160" required autocomplete="off" autofocus>
+      </div>
+      <div class="field">
+        <label for="profileBrowser">Trình duyệt</label>
+        <select id="profileBrowser" aria-describedby="browserHelp">
+          <option value="chrome">Google Chrome</option>
+          <option value="edge">Microsoft Edge</option>
+          <option value="firefox">Mozilla Firefox</option>
+        </select>
+        <p class="field-help" id="browserHelp">Chọn một trình duyệt đã cài trên máy.</p>
+      </div>
+      <div class="field">
+        <label for="profileUrl">Trang khởi động</label>
+        <input id="profileUrl" type="url" inputmode="url" required spellcheck="false" placeholder="https://example.com/">
+      </div>
+      <div class="privacy-field">
+        <label class="check-label" for="profileBlock">
+          <input id="profileBlock" name="blockSitePermissions" type="checkbox" aria-describedby="permissionHelp">
+          <span>Chặn mặc định vị trí, camera và micrô</span>
+        </label>
+        <p id="permissionHelp" class="field-help">Áp dụng lần tới khi mở hồ sơ. Ngoại lệ của từng trang vẫn được giữ. Sau khi bật, bỏ chọn để trình duyệt hỏi với yêu cầu mới.</p>
+      </div>
+      <p id="profileFormFeedback" class="feedback" role="status" aria-live="polite"></p>
+      <div class="dialog-actions">
+        <button id="cancelProfile" class="button" type="button">Hủy</button>
+        <button id="saveProfile" class="button primary" type="submit">Lưu hồ sơ</button>
+      </div>
+    </form>
+  </dialog>
+</body>
+</html>

@@ -15,9 +15,17 @@ function safeWebUrls(values) {
   if (new Set(urls).size !== urls.length) throw new Error('Duplicate startup URLs');
   return urls;
 }
-function createLaunchArgs({ engine, profileDir, url, urls, fingerprint = {}, proxy = {}, extensionDir = null, extensionDirs = [], port = null, platform = process.platform }) {
+function createLaunchArgs({ engine, profileDir, url, urls, fingerprint = {}, proxy = {}, extensionDir = null, extensionDirs = [], port = null, platform = process.platform, nativeOnly = false }) {
   if (!path.isAbsolute(profileDir)) throw new Error('Profile directory must be absolute');
   const startUrls = safeWebUrls(urls === undefined ? [url] : urls);
+  if (nativeOnly) {
+    if (port !== null) throw Error('Native browser profiles do not support CDP.');
+    if (extensionDir || extensionDirs.length) throw Error('Native browser profiles do not accept launch extensions.');
+    if (engine === 'chromium') return [
+      '--user-data-dir=' + profileDir, '--no-first-run', '--no-default-browser-check',
+      '--disable-sync', '--no-proxy-server', ...startUrls
+    ];
+  }
   if (engine === 'gecko') {
     if (port) throw new Error('Gecko does not support Chromium CDP endpoints');
     // On Windows firefox.exe is a launcher process that starts the real browser
