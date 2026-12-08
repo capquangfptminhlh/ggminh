@@ -16,6 +16,7 @@ const workspaceFeedback = byId('workspaceFeedback');
 const licenseFeedback = byId('licenseFeedback');
 const licenseToken = byId('licenseToken');
 const pending = new Set();
+const profileNotices = new Map();
 
 let snapshot = null;
 let snapshotRequest = null;
@@ -35,6 +36,25 @@ function feedback(element, message, isError = false) {
   if (element.textContent !== message) element.textContent = message;
   const errorState = String(isError);
   if (element.dataset.error !== errorState) element.dataset.error = errorState;
+}
+
+function renderProfileNotice(element, notice) {
+  element.hidden = !notice;
+  feedback(element, notice?.message || '', notice?.isError);
+}
+
+function showProfileNotice(id, message, isError = false) {
+  const notice = message ? {message, isError} : null;
+  if (notice) profileNotices.set(id, notice);
+  else profileNotices.delete(id);
+  const element = byId('profile-notice-' + id);
+  if (element) {
+    renderProfileNotice(element, notice);
+    if (notice && element.parentElement.matches(':focus-within')) {
+      element.scrollIntoView({block:'nearest', inline:'nearest'});
+    }
+  }
+  return notice;
 }
 
 function errorMessage(error, fallback) {
@@ -101,6 +121,11 @@ function renderProfiles() {
       {disabled: busy || !!session, danger: true});
     controls.append(run, edit, inspect, trash);
     row.append(controls);
+    const notice = text('p', '', 'profile-feedback feedback');
+    notice.id = 'profile-notice-' + profile.id;
+    notice.setAttribute('role', 'status');
+    renderProfileNotice(notice, profileNotices.get(profile.id));
+    row.append(notice);
     if (previousFocus?.profileId === profile.id) {
       nextFocus = [run, edit, inspect, trash].find(button => !button.disabled &&
         (button.dataset.action === previousFocus.action || (button === run && ['start', 'stop'].includes(previousFocus.action))));
@@ -211,6 +236,7 @@ const profileActions = {
 };
 
 async function checkProfileStorage(profile) {
+  const request = showProfileNotice(profile.id, 'Đang kiểm tra dữ liệu hồ sơ…');
   try {
     const report = await api.inspectProfile(profile.id);
     const detail = {
@@ -218,25 +244,34 @@ async function checkProfileStorage(profile) {
       separate:'Thư mục và các đường dẫn dữ liệu chính đã kiểm tra đều riêng.',
       blocked:'Phát hiện vấn đề ở đường dẫn dữ liệu. Hãy giữ hồ sơ đóng.'
     }[report.state];
-    feedback(workspaceFeedback,profile.name + ' · ' + detail,report.state==='blocked');
+    if (profileNotices.get(profile.id) === request) {
+      showProfileNotice(profile.id,detail,report.state==='blocked');
+    }
   } catch (error) {
-    feedback(workspaceFeedback,errorMessage(error,'Không kiểm tra được dữ liệu hồ sơ.'),true);
+    if (profileNotices.get(profile.id) === request) {
+      showProfileNotice(profile.id,errorMessage(error,'Không kiểm tra được dữ liệu hồ sơ.'),true);
+    }
   }
 }
 
 async function runProfileAction(profile, action) {
   if (pending.has(profile.id)) return;
   const command = profileActions[action];
+  const hasActiveRow = action !== 'restore';
   pending.add(profile.id);
   renderProfiles();
   renderTrash();
   feedback(workspaceFeedback, '');
+  if (hasActiveRow) showProfileNotice(profile.id, '');
   try {
     await command.run(profile.id);
-    feedback(workspaceFeedback, command.done);
+    if (action === 'start' || action === 'stop') showProfileNotice(profile.id, command.done);
+    else feedback(workspaceFeedback, command.done);
     await refreshAfterAction();
   } catch (error) {
-    feedback(workspaceFeedback, errorMessage(error, command.failed), true);
+    const message = errorMessage(error, command.failed);
+    if (hasActiveRow) showProfileNotice(profile.id, message, true);
+    else feedback(workspaceFeedback, message, true);
   } finally {
     pending.delete(profile.id);
     renderProfiles();
