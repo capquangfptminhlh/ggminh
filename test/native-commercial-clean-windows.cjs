@@ -1,0 +1,410 @@
+'use strict';
+
+const {spawn} = require('node:child_process');
+const {createHash} = require('node:crypto');
+const {once} = require('node:events');
+const fs = require('node:fs');
+const http = require('node:http');
+const path = require('node:path');
+const {setTimeout: delay} = require('node:timers/promises');
+
+const product = 'LHM Browser Native';
+const productId = 'com.lhmcrm.browser.native';
+const playwrightVersion = '1.62.0';
+const licensePattern = /^lhmlic1\.[\w-]+\.[\w-]+$/;
+const installationIdPattern = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i;
+const browserCases = new Map([['chrome', 'chrome'], ['edge', 'edge'], ['firefox', 'firefox'], ['chrome-control', 'chrome']]);
+
+class AcceptanceFailure extends Error {}
+
+function check(condition, message) {
+  if (!condition) throw new AcceptanceFailure(message);
+}
+
+async function waitFor(probe, description, timeout = 30000) {
+  const deadline = Date.now() + timeout;
+  do {
+    const value = await probe();
+    if (value) return value;
+    await delay(150);
+  } while (Date.now() < deadline);
+  throw new AcceptanceFailure('Timed out waiting for ' + description);
+}
+
+function isBelow(parent, child) {
+  const relative = path.relative(parent, child);
+  return Boolean(relative) && !path.isAbsolute(relative) && relative !== '..' && !relative.startsWith('..' + path.sep);
+}
+
+function fileIsRegular(file) {
+  return fs.lstatSync(file, {throwIfNoEntry: false})?.isFile() === true;
+}
+
+function appEnvironment() {
+  const windowsVariables = /^(APPDATA|COMMONPROGRAMFILES(?:\(X86\))?|COMPUTERNAME|COMSPEC|HOMEDRIVE|HOMEPATH|LOCALAPPDATA|NUMBER_OF_PROCESSORS|OS|PATH|PATHEXT|PROCESSOR_ARCHITECTURE|PROGRAMDATA|PROGRAMFILES(?:\(X86\))?|PROGRAMW6432|PUBLIC|SYSTEMDRIVE|SYSTEMROOT|TEMP|TMP|USERDOMAIN|USERNAME|USERPROFILE|WINDIR)$/i;
+  return Object.fromEntries(Object.entries(process.env).filter(([key]) => windowsVariables.test(key)));
+}
+
+async function sha256(file) {
+  const digest = createHash('sha256');
+  for await (const chunk of fs.createReadStream(file)) digest.update(chunk);
+  return digest.digest('hex');
+}
+
+async function runNsis(executable, args) {
+  // NSIS takes /D as the unquoted remainder of its command line, even for paths with spaces.
+  const child = spawn(executable, args, {
+    argv0: '"' + executable + '"', windowsVerbatimArguments: true, windowsHide: true,
+    cwd: path.dirname(executable), env: appEnvironment(), stdio: 'ignore'
+  });
+  const timeout = setTimeout(() => child.kill(), 150000);
+  try {
+    const [code] = await once(child, 'exit');
+    check(code === 0, 'The silent NSIS process did not exit successfully');
+  } finally {
+    clearTimeout(timeout);
+  }
+}
+
+function observedBrowser(agent = '') {
+  if (/\bEdg\//.test(agent)) return 'edge';
+  if (/\bFirefox\//.test(agent)) return 'firefox';
+  if (/\bChrome\//.test(agent)) return 'chrome';
+  return 'unknown';
+}
+
+function makeFixture() {
+  const observations = new Map();
+  const server = http.createServer((request, response) => {
+    const url = new URL(request.url, 'http://127.0.0.1');
+    const browserCase = url.searchParams.get('case');
+    const observation = observations.get(browserCase);
+    if (!observation) {
+      response.writeHead(404).end();
+      return;
+    }
+    if (request.method === 'GET' && url.pathname === '/fixture') {
+      const inheritedCookie = (request.headers.cookie || '').split(/;\s*/).find(value => value.startsWith('qa_mark='));
+      observation.firstRequest ??= {browser: observedBrowser(request.headers['user-agent']), cookie: inheritedCookie ?? null};
+      response.writeHead(200, {
+        'Cache-Control': 'no-store',
+        'Content-Type': 'text/html; charset=utf-8',
+        'Set-Cookie': `qa_mark=${browserCase}; Max-Age=86400; Path=/; SameSite=Lax; HttpOnly`
+      }).end(`<!doctype html><title>LHM local test fixture</title><script>
+        (async () => {
+          const result = {};
+          for (const name of ['geolocation', 'camera', 'microphone']) {
+            try { result[name] = (await navigator.permissions.query({name})).state; }
+            catch { result[name] = 'unavailable'; }
+          }
+          await fetch('/evidence' + location.search, {method:'POST', body:JSON.stringify(result)});
+        })();</script>`);
+    } else if (request.method === 'POST' && url.pathname === '/evidence') {
+      let body = '';
+      request.setEncoding('utf8');
+      request.on('data', chunk => {
+        body += chunk;
+        if (body.length > 1024) request.destroy();
+      });
+      request.on('end', () => {
+        try { observation.permissions = JSON.parse(body); }
+        catch { response.writeHead(400).end(); return; }
+        response.writeHead(204).end();
+      });
+    } else {
+      response.writeHead(404).end();
+    }
+  });
+  return {server, observations};
+}
+
+function snapshot(page) {
+  return page.evaluate(() => window.lhm.snapshot());
+}
+
+async function verifyLocalCheck(page, profile, expectedState) {
+  const expectedText = {
+    uninitialized: 'Chưa có thư mục dữ liệu trình duyệt.',
+    separate: 'Thư mục và các đường dẫn dữ liệu chính đã kiểm tra đều riêng.'
+  };
+  await profileAction(page, profile, 'inspect').click();
+  await page.locator('#workspaceFeedback').filter({hasText: expectedText[expectedState]}).waitFor();
+  const outcome = await page.evaluate(id => window.lhm.inspectProfile(id), profile.id);
+  check(outcome?.state === expectedState, 'The local storage inspection returned an unexpected state');
+  check(Number.isFinite(Date.parse(outcome.checkedAt)), 'The local storage inspection did not report its check time');
+  check(Array.isArray(outcome.checks) && outcome.checks.length > 0 && outcome.checks.every(
+    entry => typeof entry.id === 'string' && typeof entry.ok === 'boolean'), 'The local storage inspection omitted check outcomes');
+  if (expectedState === 'separate') {
+    check(outcome.checks.every(entry => entry.ok), 'The initialized profile did not pass each local storage check');
+  }
+}
+
+function profileAction(page, profile, action, list = '#profileList') {
+  return page.locator(list).locator('.profile-row').filter({has: page.getByText(profile.name, {exact: true})})
+    .locator(`button[data-action="${action}"]`);
+}
+
+async function createProfile(page, server, browserCase, browser) {
+  const name = 'Synthetic QA ' + browserCase;
+  await page.locator('#newProfile').click();
+  await page.locator('#profileName').fill(name);
+  await page.locator('#profileBrowser').selectOption(browser);
+  await page.locator('#profileUrl').fill(`http://127.0.0.1:${server.address().port}/fixture?case=${browserCase}`);
+  await page.locator('#profileBlock').check();
+  await page.locator('#saveProfile').click();
+  const profile = await waitFor(async () => (await snapshot(page)).profiles.find(item => item.name === name), 'the synthetic profile to save');
+  check(profile.nativeBrowser === browser && profile.blockSitePermissions === true, 'The saved profile did not retain its browser and permission settings');
+  return profile;
+}
+
+async function visitProfile(page, fixture, profile, browserCase, expectedCookie = null) {
+  const observation = {};
+  fixture.observations.set(browserCase, observation);
+  await profileAction(page, profile, 'start').click();
+  await waitFor(() => observation.firstRequest && observation.permissions, 'the browser loopback observation');
+  check(observation.firstRequest.browser === browserCases.get(browserCase), 'The loopback request came from an unexpected browser');
+  check(observation.firstRequest.cookie === expectedCookie, 'The loopback origin received an unexpected profile cookie');
+  check(['geolocation', 'camera', 'microphone'].every(name => observation.permissions[name] === 'denied'),
+    'The browser did not report all three permissions denied');
+  await profileAction(page, profile, 'stop').click();
+  await waitFor(async () => !(await snapshot(page)).active.some(item => item.profileId === profile.id), 'the browser profile to close');
+}
+
+async function enterLicense(page, token, accepted) {
+  check(typeof token === 'string' && token.length <= 11000 && licensePattern.test(token), 'The license exchange returned an invalid token');
+  const input = page.locator('#licenseToken');
+  const feedback = page.locator('#licenseFeedback');
+  await input.fill(token);
+  await page.locator('#activateLicense').click();
+  try {
+    if (!accepted) {
+      await waitFor(async () => (await feedback.getAttribute('data-error')) === 'true', 'the expired license rejection');
+      return;
+    }
+    await waitFor(async () => (await input.inputValue()) === '', 'successful activation in the workspace');
+    const status = (await snapshot(page)).license;
+    check(status.state === 'licensed' && Date.parse(status.expiresAt) > Date.now(), 'The activated license is not current');
+    return status;
+  } finally {
+    await input.clear();
+  }
+}
+
+async function main() {
+  const report = {
+    schema: 'lhm.native-commercial-clean-windows.v1', result: 'FAIL',
+    scope: 'Disposable GitHub-hosted Windows runner using a synthetic installation and loopback fixtures',
+    installationMode: 'NSIS silent /S, per user /currentuser. Interactive installer pages were not exercised.',
+    steps: []
+  };
+  let stage = 'host and output preflight';
+  let output;
+  let app;
+  let appProcess;
+  let page;
+  let exe;
+  let uninstaller;
+  let userData;
+  let ownsInstallation = false;
+  const fixture = makeFixture();
+  const pass = step => { report.steps.push(step); console.log('PASS ' + step); };
+
+  async function openApp(electron) {
+    app = await electron.launch({executablePath: exe, cwd: path.dirname(exe), env: appEnvironment(), timeout: 30000});
+    appProcess = app.process();
+    page = await app.firstWindow({timeout: 30000});
+    page.setDefaultTimeout(15000);
+    await page.locator('#newProfile:enabled').waitFor();
+    const runtimePaths = await app.evaluate(({app}) => ({exe: app.getPath('exe'), userData: app.getPath('userData')}));
+    check(path.relative(exe, runtimePaths.exe) === '' && path.relative(userData, runtimePaths.userData) === '',
+      'The workspace did not use the installed executable and its standard fresh data directory');
+    return snapshot(page);
+  }
+
+  async function closeApp() {
+    if (!app) return;
+    const instance = app;
+    const child = appProcess;
+    try {
+      if (page && !page.isClosed()) {
+        for (const {profileId, stopping} of (await snapshot(page)).active) {
+          if (!stopping) await page.evaluate(id => window.lhm.stopProfile(id), profileId).catch(() => {});
+        }
+        await waitFor(async () => !(await snapshot(page)).active.length, 'any remaining browser profiles to close', 20000);
+      }
+      const timeout = setTimeout(() => child.kill(), 15000);
+      try { await instance.close(); }
+      finally { clearTimeout(timeout); }
+      check(child.exitCode === 0, 'The installed workspace did not exit cleanly');
+    } finally {
+      if (child?.exitCode === null && child.signalCode === null) child.kill();
+      app = null;
+      appProcess = null;
+      page = null;
+    }
+  }
+
+  try {
+    check(process.platform === 'win32' && process.env.GITHUB_ACTIONS === 'true' && process.env.RUNNER_ENVIRONMENT === 'github-hosted',
+      'This acceptance script requires a disposable GitHub-hosted Windows runner');
+    const runnerTemp = fs.realpathSync(process.env.RUNNER_TEMP);
+    const outputDirectory = process.env.LHM_ACCEPTANCE_OUT;
+    check(outputDirectory && path.isAbsolute(outputDirectory) && isBelow(runnerTemp, outputDirectory),
+      'LHM_ACCEPTANCE_OUT must be an absolute directory below RUNNER_TEMP');
+    const resolvedOutput = fs.realpathSync(outputDirectory);
+    check(isBelow(runnerTemp, resolvedOutput) && fs.statSync(resolvedOutput).isDirectory(),
+      'The workflow output directory must resolve below RUNNER_TEMP');
+    output = resolvedOutput;
+
+    stage = 'acceptance driver and exact RC SHA-256';
+    delete process.env.DEBUG;
+    delete process.env.PWDEBUG;
+    check(require('playwright-core/package.json').version === playwrightVersion, 'The acceptance driver requires its pinned Playwright version');
+    const {_electron} = require('playwright-core');
+    const installer = process.argv[2] || process.env.LHM_ACCEPTANCE_INSTALLER;
+    const expectedHash = process.env.LHM_ACCEPTANCE_SHA256?.toLowerCase();
+    check(installer && path.isAbsolute(installer) && fileIsRegular(installer), 'Supply the exact commercial RC as a regular absolute installer path');
+    check(/^[a-f0-9]{64}$/.test(expectedHash), 'Supply the exact RC SHA-256 in LHM_ACCEPTANCE_SHA256');
+    report.installerSha256 = await sha256(installer);
+    check(report.installerSha256 === expectedHash, 'The installer SHA-256 did not match the requested RC');
+    pass('The installer bytes match the requested RC SHA-256');
+
+    stage = 'empty destination and silent per-user installation';
+    userData = path.join(fs.realpathSync(process.env.APPDATA), productId);
+    check(!fs.existsSync(userData), 'The runner already has commercial native user data');
+    const installRoot = fs.mkdtempSync(path.join(runnerTemp, 'lhm-native-acceptance-'));
+    const installDir = path.join(installRoot, 'installed');
+    exe = path.join(installDir, product + '.exe');
+    uninstaller = path.join(installDir, 'Uninstall ' + product + '.exe');
+    const installArgs = ['/S', '/currentuser', '/D=' + installDir];
+    ownsInstallation = true;
+    await runNsis(installer, installArgs);
+    check(fileIsRegular(exe) && fileIsRegular(uninstaller), 'The installer did not create the expected application and uninstaller');
+    check(!fs.existsSync(userData), 'The installer populated the commercial data directory before first launch');
+    pass('Silent per-user NSIS installation creates the executable in an empty destination');
+
+    stage = 'first launch with a fresh trial';
+    fixture.server.listen(0, '127.0.0.1');
+    await once(fixture.server, 'listening');
+    const initial = await openApp(_electron);
+    const installationId = initial.license.installationId;
+    check(initial.edition === 'commercial' && initial.license.state === 'trial' && initial.license.maxProfiles === 10 &&
+      installationIdPattern.test(installationId) && !initial.profiles.length && !initial.trash.length && !initial.active.length,
+    'The installed workspace did not open in the clean commercial trial state');
+    check((await page.locator('#installationId').inputValue()) === installationId, 'The workspace did not show its installation ID');
+    pass('Installed commercial workspace opens with fresh data and a ten-profile trial');
+
+    stage = 'system Chrome, Edge and Firefox availability';
+    for (const browser of ['chrome', 'edge', 'firefox']) {
+      check(initial.engines.some(engine => engine.id === browser && engine.available), 'The runner does not have system ' + browser + ' available');
+    }
+    pass('Workspace detects system Chrome, Edge and Firefox');
+
+    stage = 'license exchange and signed activation';
+    const exchange = require('./native-commercial-exchange.cjs');
+    const {initial: initialToken, renewal: renewalToken, expired: expiredToken} = await exchange.requestLicenses(installationId);
+    if (expiredToken !== undefined && expiredToken !== null) {
+      await enterLicense(page, expiredToken, false);
+      check((await snapshot(page)).license.state === 'trial', 'The expired license changed the current trial');
+      pass('Workspace rejects the supplied expired license and preserves the trial');
+    }
+    const activated = await enterLicense(page, initialToken, true);
+    pass('Workspace accepts the installation-bound signed activation');
+
+    const profiles = new Map();
+    for (const [browserCase, browser] of browserCases) {
+      stage = browserCase + ' synthetic profile and loopback permission and cookie checks';
+      const profile = await createProfile(page, fixture.server, browserCase, browser);
+      if (browserCase === 'chrome') {
+        await verifyLocalCheck(page, profile, 'uninitialized');
+        pass('Local storage check reports a new Chrome profile as uninitialized');
+      }
+      await visitProfile(page, fixture, profile, browserCase);
+      profiles.set(browserCase, profile);
+      pass(browserCase + ' opens the loopback fixture without a prior cookie, denies three permissions, and closes');
+      if (browserCase === 'chrome') {
+        await verifyLocalCheck(page, profile, 'separate');
+        pass('Local storage check reports the closed Chrome profile as separate');
+      }
+    }
+
+    stage = 'trash and restore through the workspace';
+    const edge = profiles.get('edge');
+    await profileAction(page, edge, 'trash').click();
+    await waitFor(async () => {
+      const state = await snapshot(page);
+      return state.trash.some(item => item.id === edge.id) && !state.profiles.some(item => item.id === edge.id);
+    }, 'the chosen profile to appear in the trash');
+    await page.locator('details.trash summary').click();
+    await profileAction(page, edge, 'restore', '#trashList').click();
+    await waitFor(async () => {
+      const state = await snapshot(page);
+      return !state.trash.some(item => item.id === edge.id) && state.profiles.some(item => item.id === edge.id);
+    }, 'the chosen profile to return from the trash');
+    pass('Workspace moves a profile to trash and restores its identity');
+
+    function checkPersistence(state, expiry) {
+      check(state.license.installationId === installationId && state.license.state === 'licensed' &&
+        state.license.expiresAt === expiry && state.profiles.length === profiles.size &&
+        [...profiles.values()].every(profile => state.profiles.some(item => item.id === profile.id)),
+      'The installation identity, license or saved profiles did not persist');
+    }
+
+    stage = 'restart with distinct cookies on the same origin';
+    await closeApp();
+    checkPersistence(await openApp(_electron), activated.expiresAt);
+    await visitProfile(page, fixture, profiles.get('chrome'), 'chrome', 'qa_mark=chrome');
+    await visitProfile(page, fixture, profiles.get('chrome-control'), 'chrome-control', 'qa_mark=chrome-control');
+    pass('Restart retains the license, four profiles and distinct cookies for two Chrome profiles on the same origin');
+
+    stage = 'signed license renewal';
+    const renewed = await enterLicense(page, renewalToken, true);
+    check(Date.parse(renewed.expiresAt) > Date.parse(activated.expiresAt), 'The renewal did not extend the license expiration');
+    pass('Workspace accepts the signed renewal and extends the expiration');
+
+    stage = 'silent same-version reinstall and data continuity';
+    await closeApp();
+    check(await sha256(installer) === expectedHash, 'The installer bytes changed before the reinstall');
+    await runNsis(installer, installArgs);
+    checkPersistence(await openApp(_electron), renewed.expiresAt);
+    await visitProfile(page, fixture, profiles.get('chrome'), 'chrome', 'qa_mark=chrome');
+    pass('Silent same-version reinstall retains the renewed license, profiles and a persisted browser cookie');
+
+    stage = 'redacted workspace evidence and clean exit';
+    const screenshot = await page.screenshot({mask: [page.locator('#installationId'), page.locator('#licenseToken')]});
+    fs.writeFileSync(path.join(output, 'native-commercial-workspace.png'), screenshot, {flag: 'wx'});
+    report.workspaceScreenshot = 'native-commercial-workspace.png';
+    await closeApp();
+
+    stage = 'silent per-user uninstall and retained synthetic data';
+    await runNsis(uninstaller, ['/S', '/currentuser']);
+    await waitFor(() => !fs.existsSync(exe), 'uninstallation to remove the executable');
+    const identity = JSON.parse(fs.readFileSync(path.join(userData, 'storage', 'installation-id.json'), 'utf8'));
+    check(identity.installationId === installationId, 'Uninstall did not retain the synthetic installation identity');
+    pass('Silent uninstall removes the executable and retains the synthetic app data');
+    report.result = 'PASS';
+  } catch (error) {
+    // Child output and exception strings can include form input, environment or delegated exchange data.
+    report.failure = {stage, reason: error instanceof AcceptanceFailure ? error.message : 'The stage raised an unexpected error'};
+  } finally {
+    try { await closeApp(); }
+    catch { report.cleanupFailure = 'The installed workspace did not close cleanly'; }
+    if (ownsInstallation && fileIsRegular(exe) && fileIsRegular(uninstaller)) {
+      try {
+        await runNsis(uninstaller, ['/S', '/currentuser']);
+        await waitFor(() => !fs.existsSync(exe), 'cleanup uninstall to remove the executable');
+      } catch { report.cleanupFailure = 'The installed workspace could not be removed'; }
+    }
+    fixture.server.closeAllConnections();
+    await new Promise(resolve => fixture.server.close(resolve));
+    if (report.cleanupFailure) report.result = 'FAIL';
+    if (output) fs.writeFileSync(path.join(output, 'native-commercial-clean-windows.json'), JSON.stringify(report, null, 2) + '\n', {flag: 'wx'});
+    console.log(JSON.stringify(report, null, 2));
+    if (report.result !== 'PASS') process.exitCode = 1;
+  }
+}
+
+main().catch(() => {
+  console.error('FAIL Native commercial acceptance could not write or finalize its evidence');
+  process.exitCode = 1;
+});

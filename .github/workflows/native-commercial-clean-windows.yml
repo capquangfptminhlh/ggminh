@@ -1,0 +1,84 @@
+name: Native commercial installer acceptance
+
+on:
+  push:
+    branches: [release/native-profile-commercial]
+    paths:
+      - '.github/workflows/native-commercial-clean-windows.yml'
+      - 'test/native-commercial-clean-windows.cjs'
+      - 'test/native-commercial-exchange.cjs'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: native-commercial-windows-acceptance
+  cancel-in-progress: false
+
+jobs:
+  exact-installer:
+    if: github.repository == 'capquangfptminhlh/ggminh' && github.ref == 'refs/heads/release/native-profile-commercial'
+    runs-on: windows-2022
+    timeout-minutes: 40
+    env:
+      LHM_ACCEPTANCE_TAG: lhm-native-v5.8.0
+      LHM_ACCEPTANCE_RELEASE_ID: '473222373'
+
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Install the acceptance driver
+        shell: pwsh
+        run: |
+          $target = Join-Path $env:RUNNER_TEMP 'lhm-native-node'
+          npm install --prefix $target --ignore-scripts --no-package-lock --no-audit --no-fund playwright-core@1.62.0
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          "NODE_PATH=$(Join-Path $target 'node_modules')" >> $env:GITHUB_ENV
+
+      - name: Download the exact draft installer
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $draft = gh release view $env:LHM_ACCEPTANCE_TAG --repo $env:GITHUB_REPOSITORY --json databaseId,isDraft,tagName
+          if ($LASTEXITCODE -ne 0) { throw 'Could not identify the candidate draft' }
+          $release = $draft | ConvertFrom-Json
+          if (!$release.isDraft -or $release.tagName -ne $env:LHM_ACCEPTANCE_TAG -or
+            [string]$release.databaseId -ne $env:LHM_ACCEPTANCE_RELEASE_ID) { throw 'Candidate must match the unpublished draft' }
+          $target = Join-Path $env:RUNNER_TEMP 'lhm-native-payload'
+          gh release download $env:LHM_ACCEPTANCE_TAG --repo $env:GITHUB_REPOSITORY --dir $target `
+            --pattern 'LHM-Browser-Native-5.8.0-Setup-x64.exe' --pattern 'SHA256SUMS'
+          if ($LASTEXITCODE -ne 0) { throw 'Draft installer download failed' }
+          $name = 'LHM-Browser-Native-5.8.0-Setup-x64.exe'
+          $checksum = (Get-Content -LiteralPath (Join-Path $target 'SHA256SUMS') -Raw).Trim()
+          if ($checksum -cnotmatch ('^([a-f0-9]{64})  ' + [regex]::Escape($name) + '$')) { throw 'Checksum record malformed' }
+          "LHM_ACCEPTANCE_SHA256=$($Matches[1])" >> $env:GITHUB_ENV
+          "LHM_ACCEPTANCE_INSTALLER=$(Join-Path $target $name)" >> $env:GITHUB_ENV
+          $reportDir = Join-Path $env:RUNNER_TEMP 'lhm-native-report'
+          New-Item -ItemType Directory -Path $reportDir | Out-Null
+          "LHM_ACCEPTANCE_OUT=$reportDir" >> $env:GITHUB_ENV
+
+      - name: Test the installed commercial application
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          node test/native-commercial-clean-windows.cjs
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Save the Windows acceptance report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: lhm-native-clean-windows
+          path: |
+            ${{ runner.temp }}/lhm-native-report/native-commercial-clean-windows.json
+            ${{ runner.temp }}/lhm-native-report/native-commercial-workspace.png
+          if-no-files-found: warn
+          retention-days: 30
