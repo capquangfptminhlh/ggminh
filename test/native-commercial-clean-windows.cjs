@@ -52,17 +52,45 @@ async function sha256(file) {
 }
 
 async function runNsis(executable, args) {
-  // NSIS takes /D as the unquoted remainder of its command line, even for paths with spaces.
+  // NSIS takes /D and _?= as the unquoted remainder, even for paths with spaces.
   const child = spawn(executable, args, {
     argv0: '"' + executable + '"', windowsVerbatimArguments: true, windowsHide: true,
     cwd: path.dirname(executable), env: appEnvironment(), stdio: 'ignore'
   });
-  const timeout = setTimeout(() => child.kill(), 150000);
+  let timedOut = false;
+  const timeout = setTimeout(() => {
+    timedOut = true;
+    child.kill();
+  }, 150000);
   try {
-    const [code] = await once(child, 'exit');
-    check(code === 0, 'The silent NSIS process did not exit successfully');
+    const [code] = await once(child, 'exit').catch(() => {
+      throw new AcceptanceFailure('The silent NSIS process could not be started');
+    });
+    check(!timedOut, 'The silent NSIS process timed out');
+    check(code === 0, Number.isInteger(code) ? 'The silent NSIS process exited with code ' + code :
+      'The silent NSIS process ended without an exit code');
   } finally {
     clearTimeout(timeout);
+  }
+}
+
+async function uninstallNsis(uninstaller, installRoot) {
+  const installDir = path.join(installRoot, 'installed');
+  check(path.relative(installRoot, fs.realpathSync(installRoot)) === '' &&
+    path.relative(installDir, fs.realpathSync(installDir)) === '' &&
+    path.relative(uninstaller, path.join(installDir, 'Uninstall ' + product + '.exe')) === '' &&
+    fileIsRegular(uninstaller), 'The uninstall target does not match the owned installation');
+
+  // The normal NSIS stub exits after launching a temporary copy. Launch our own
+  // copy outside the install directory so we await the actual uninstall exit.
+  const copyDir = fs.mkdtempSync(path.join(installRoot, 'uninstall-'));
+  const copy = path.join(copyDir, 'uninstaller.exe');
+  try {
+    fs.copyFileSync(uninstaller, copy, fs.constants.COPYFILE_EXCL);
+    await runNsis(copy, ['/S', '/currentuser', '_?=' + installDir]);
+  } finally {
+    fs.rmSync(copy, {force: true});
+    fs.rmdirSync(copyDir);
   }
 }
 
@@ -100,6 +128,7 @@ function makeFixture() {
           await fetch('/evidence' + location.search, {method:'POST', body:JSON.stringify(result)});
         })();</script>`);
     } else if (request.method === 'POST' && url.pathname === '/evidence') {
+      observation.permissionsPostReceived = true;
       let body = '';
       request.setEncoding('utf8');
       request.on('data', chunk => {
@@ -157,11 +186,51 @@ async function createProfile(page, server, browserCase, browser) {
   return profile;
 }
 
+function launchFailureCategory(message) {
+  const categories = [
+    [/supervisor aborted before the browser could run/i, 'Windows job setup aborted before the browser could run'],
+    [/supervisor timed out while resuming/i, 'Windows job resume timed out'],
+    [/supervisor timed out/i, 'Windows job setup timed out'],
+    [/supervisor (failed|input failed|returned invalid state|ended before job completion)/i, 'Windows job supervisor communication failed'],
+    [/Trình duyệt (đã thoát ngay sau|thoát trước khi) khởi động/i, 'The browser exited during startup'],
+    [/\bPROFILE_LOCKED\b/i, 'The profile could not acquire its exclusive lock'],
+    [/\bSTORE_CONFLICT\b/i, 'The stored profile changed during startup'],
+    [/Kiểm tra lưu trữ chưa đạt/i, 'The local storage check blocked the launch'],
+    [/\b(EACCES|EPERM)\b/i, 'Windows denied access during the launch']
+  ];
+  return categories.find(([pattern]) => pattern.test(message))?.[1] ?? 'Workspace reported a launch error';
+}
+
+async function waitForProfileLaunch(page) {
+  const feedback = page.locator('#workspaceFeedback');
+  // Setup and resume each have a separate product supervisor deadline.
+  await waitFor(async () => {
+    const {message, failed} = await feedback.evaluate(node => ({message: node.textContent || '', failed: node.dataset.error === 'true'}));
+    if (failed) throw new AcceptanceFailure(launchFailureCategory(message));
+    return message === 'Đã yêu cầu mở hồ sơ.';
+  }, 'the workspace to acknowledge browser launch', 70000);
+}
+
+async function waitForLoopbackEvidence(page, profile, observation) {
+  try {
+    await waitFor(() => observation.firstRequest, 'the browser to request the loopback fixture');
+    await waitFor(() => observation.permissions, 'the fixture to report the browser permissions');
+  } catch (error) {
+    if (!(error instanceof AcceptanceFailure)) throw error;
+    const state = await snapshot(page).catch(() => null);
+    const browserState = !state ? 'Workspace state unavailable' : state.active.some(session => session.profileId === profile.id)
+      ? 'Workspace still reports the profile as active' : 'Workspace reports the profile as closed';
+    const postState = observation.permissionsPostReceived ? ' A permissions POST reached the fixture.' : '';
+    throw new AcceptanceFailure(error.message + '. ' + browserState + '.' + postState);
+  }
+}
+
 async function visitProfile(page, fixture, profile, browserCase, expectedCookie = null) {
   const observation = {};
   fixture.observations.set(browserCase, observation);
   await profileAction(page, profile, 'start').click();
-  await waitFor(() => observation.firstRequest && observation.permissions, 'the browser loopback observation');
+  await waitForProfileLaunch(page);
+  await waitForLoopbackEvidence(page, profile, observation);
   check(observation.firstRequest.browser === browserCases.get(browserCase), 'The loopback request came from an unexpected browser');
   check(observation.firstRequest.cookie === expectedCookie, 'The loopback origin received an unexpected profile cookie');
   check(['geolocation', 'camera', 'microphone'].every(name => observation.permissions[name] === 'denied'),
@@ -204,6 +273,7 @@ async function main() {
   let page;
   let exe;
   let uninstaller;
+  let installRoot;
   let userData;
   let ownsInstallation = false;
   const fixture = makeFixture();
@@ -272,7 +342,7 @@ async function main() {
     stage = 'empty destination and silent per-user installation';
     userData = path.join(fs.realpathSync(process.env.APPDATA), productId);
     check(!fs.existsSync(userData), 'The runner already has commercial native user data');
-    const installRoot = fs.mkdtempSync(path.join(runnerTemp, 'lhm-native-acceptance-'));
+    installRoot = fs.mkdtempSync(path.join(runnerTemp, 'lhm-native-acceptance-'));
     const installDir = path.join(installRoot, 'installed');
     exe = path.join(installDir, product + '.exe');
     uninstaller = path.join(installDir, 'Uninstall ' + product + '.exe');
@@ -377,7 +447,7 @@ async function main() {
     await closeApp();
 
     stage = 'silent per-user uninstall and retained synthetic data';
-    await runNsis(uninstaller, ['/S', '/currentuser']);
+    await uninstallNsis(uninstaller, installRoot);
     await waitFor(() => !fs.existsSync(exe), 'uninstallation to remove the executable');
     const identity = JSON.parse(fs.readFileSync(path.join(userData, 'storage', 'installation-id.json'), 'utf8'));
     check(identity.installationId === installationId, 'Uninstall did not retain the synthetic installation identity');
@@ -391,9 +461,12 @@ async function main() {
     catch { report.cleanupFailure = 'The installed workspace did not close cleanly'; }
     if (ownsInstallation && fileIsRegular(exe) && fileIsRegular(uninstaller)) {
       try {
-        await runNsis(uninstaller, ['/S', '/currentuser']);
+        await uninstallNsis(uninstaller, installRoot);
         await waitFor(() => !fs.existsSync(exe), 'cleanup uninstall to remove the executable');
-      } catch { report.cleanupFailure = 'The installed workspace could not be removed'; }
+      } catch (error) {
+        report.cleanupFailure ??= 'The installed workspace could not be removed';
+        report.cleanupUninstallFailure = error instanceof AcceptanceFailure ? error.message : 'The uninstall raised an unexpected error';
+      }
     }
     fixture.server.closeAllConnections();
     await new Promise(resolve => fixture.server.close(resolve));
