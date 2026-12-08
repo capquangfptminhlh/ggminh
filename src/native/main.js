@@ -56,6 +56,7 @@ async function start() {
   });
   const handlers = {
     snapshot:service.snapshot,
+    'inspect-profile':service.inspectProfile,
     'save-profile':service.saveProfile,
     'start-profile':service.startProfile,
     'stop-profile':service.stopProfile,

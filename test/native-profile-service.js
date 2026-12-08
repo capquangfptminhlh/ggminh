@@ -25,11 +25,12 @@ async function run() {
 
   let now = Date.parse('2026-12-07T06:00:00Z');
   const calls = [];
+  let failStart = false;
   const launcherFactory = (store, options) => {
     assert.equal(options.nativeOnly, true);
     return {
       listActive:() => [],
-      start:id => { calls.push(store.getProfile(id)); return {profileId:id}; },
+      start:id => { if (failStart) throw Error('Không tìm thấy trình duyệt.'); calls.push(store.getProfile(id)); return {profileId:id}; },
       stop:id => ({success:true, id}),
       isBusy:() => false,
       findNativeBrowserBinary:() => 'installed'
@@ -50,11 +51,34 @@ async function run() {
   const created = service.saveProfile(input);
   assert.equal(created.nativeBrowser,'firefox');
   assert.equal(created.blockSitePermissions,true);
+  const empty = service.inspectProfile(created.id);
+  assert.equal(empty.state,'uninitialized');
+  assert(empty.checks.every(check => check.ok));
+  const geckoRoot = path.join(root,'gecko-profiles',created.id);
+  assert(!fs.existsSync(geckoRoot),'Inspection must not create a browser profile');
+  fs.mkdirSync(geckoRoot,{recursive:true});
+  const marker = path.join(geckoRoot,'cookies.sqlite');
+  fs.writeFileSync(marker,'Synthetic fixture');
+  assert.equal(service.inspectProfile(created.id).state,'separate');
+  const shared = path.join(root,'synthetic-shared.sqlite');
+  fs.linkSync(marker,shared);
+  assert.equal(service.inspectProfile(created.id).state,'blocked');
+  await assert.rejects(service.startProfile(created.id), /Kiểm tra/i);
+  assert.equal(calls.length,0,'Detected shared storage must block launch');
+  fs.unlinkSync(shared);
   assert.throws(() => service.saveProfile({...input,id:created.id,nativeBrowser:'edge'}), /hồ sơ mới/i);
   await service.startProfile(created.id);
   assert.equal(calls[0].engine_type,'firefox');
   assert.deepEqual(calls[0].fingerprint,{mode:'native'});
   assert.deepEqual(calls[0].proxy,{type:'direct'});
+  failStart=true;
+  const openFailure=error => /Không tìm thấy trình duyệt/.test(error.message) && !/3 lần/.test(error.message);
+  await assert.rejects(service.startProfile(created.id),openFailure);
+  await assert.rejects(service.startProfile(created.id),openFailure);
+  await assert.rejects(service.startProfile(created.id), /3 lần.*kiểm tra/i);
+  now+=61000;
+  await assert.rejects(service.startProfile(created.id),openFailure);
+  failStart=false;
   assert.equal(service.trashProfile(created.id),true);
   assert.equal(service.snapshot().profiles.length,0);
   assert.equal(service.snapshot().trash[0].id,created.id);

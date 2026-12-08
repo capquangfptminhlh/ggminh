@@ -1,9 +1,13 @@
 'use strict';
 
 const crypto = require('node:crypto');
+const fs = require('node:fs');
+const path = require('node:path');
 const Store = require('../db/store');
 const BrowserLauncher = require('../engine/browserLauncher');
 const {safeWebUrl} = require('../engine/launchArgs');
+const {resolveNativeEngineType} = require('../engine/EngineFactory');
+const {isolatedPaths, rejectSymlinks} = require('../privacy/isolation');
 const {LicenseManager, verifyLicense} = require('../licensing/manager');
 const {LicensePolicy} = require('../licensing/enforcement');
 
@@ -14,6 +18,24 @@ const editions = {
 const PREVIEW_ISSUER_SPKI = '4d7706893b134e4cb2cfe266eebed30ed9bf5ea4c17a4317d18744b00fdf9117';
 const browsers = ['chrome','edge','firefox'];
 const saveKeys = ['id','name','startUrl','nativeBrowser','blockSitePermissions'];
+const storageChecks = {
+  chromium: [['Default',true],['Default/Network',true],['Default/Network/Cookies',false],
+    ['Default/Cookies',false],['Default/Local Storage',true],['Default/IndexedDB',true],
+    ['Default/Service Worker',true],['Default/Cache',true]],
+  firefox: [['cookies.sqlite',false],['places.sqlite',false],['webappsstore.sqlite',false],
+    ['storage',true],['storage/default',true],['cache2',true]]
+};
+
+function storageEntry(root, file, directory) {
+  rejectSymlinks(root,file);
+  let stat;
+  try { stat = fs.lstatSync(file); }
+  catch (error) { if (error.code === 'ENOENT') return false; throw error; }
+  if (directory ? !stat.isDirectory() : !stat.isFile() || stat.nlink !== 1) {
+    throw Error('Dữ liệu hồ sơ không nằm trong tệp hoặc thư mục riêng.');
+  }
+  return true;
+}
 
 function validateEdition(config) {
   const expected = Object.hasOwn(editions,config?.mode) ? editions[config.mode] : null;
@@ -72,6 +94,7 @@ function createNativeService({storageDir, edition, clock = Date.now,
   const launcher = launcherFactory(store, {nativeOnly:true});
   store.licensePolicy = policy;
   launcher.licensePolicy = policy;
+  const failedStarts = new Map();
 
   function licenseView() {
     const status = policy.status();
@@ -89,7 +112,32 @@ function createNativeService({storageDir, edition, clock = Date.now,
     return store.getTrashedProfiles().filter(profile => Date.parse(profile.expiresAt) > now);
   }
 
+  function inspectProfile(id) {
+    const profile = existingProfile(id);
+    const checks = [];
+    let initialized = false;
+    try {
+      const engine = resolveNativeEngineType(profile);
+      const {profileDir} = isolatedPaths(storageDir,id,engine==='firefox'?'gecko':engine);
+      const sameId = other => other.id.toLowerCase() === id.toLowerCase();
+      const collision = store.getProfiles().filter(sameId).length !== 1 ||
+        store.getTrashedProfiles().some(sameId);
+      if (collision) throw Error('Mã hồ sơ trùng trong kho lưu trữ.');
+      initialized = storageEntry(storageDir,profileDir,true);
+      checks.push({id:'separate-profile-directory',ok:true});
+      for (const [relative,directory] of storageChecks[engine]) {
+        if (initialized) storageEntry(storageDir,path.join(profileDir,relative),directory);
+      }
+      checks.push({id:'storage-paths',ok:true});
+    } catch {
+      checks.push({id:checks.length ? 'storage-paths' : 'separate-profile-directory',ok:false});
+    }
+    return {state:checks.some(check => !check.ok)?'blocked':initialized?'separate':'uninitialized',
+      checkedAt:new Date(clock()).toISOString(), checks};
+  }
+
   return {
+    inspectProfile,
     snapshot() {
       return {edition:edition.mode, profiles:store.getProfiles().map(profileView),
         trash:recoverableProfiles(clock()).map(profile => ({...profileView(profile), expiresAt:profile.expiresAt})),
@@ -122,8 +170,18 @@ function createNativeService({storageDir, edition, clock = Date.now,
     async startProfile(id) {
       existingProfile(id);
       policy.require('profiles');
-      const started = await launcher.start(id);
-      return {profileId:started.profileId,alreadyRunning:!!started.alreadyRunning};
+      try {
+        if (inspectProfile(id).state === 'blocked') throw Error('Kiểm tra lưu trữ chưa đạt. Giữ hồ sơ đóng và kiểm tra thư mục dữ liệu.');
+        const started = await launcher.start(id);
+        failedStarts.delete(id);
+        return {profileId:started.profileId,alreadyRunning:!!started.alreadyRunning};
+      } catch (error) {
+        const now = clock();
+        const recent = (failedStarts.get(id) || []).filter(time => time <= now && now - time < 60000);
+        failedStarts.set(id,[...recent,now].slice(-3));
+        if (recent.length < 2) throw error;
+        throw Error('Mở hồ sơ thất bại ít nhất 3 lần trong một phút. Hãy kiểm tra lỗi trước khi thử lại. '+error.message);
+      }
     },
     stopProfile(id) {
       existingProfile(id);
@@ -134,7 +192,9 @@ function createNativeService({storageDir, edition, clock = Date.now,
     trashProfile(id) {
       existingProfile(id);
       if (launcher.isBusy(id)) throw Error('Hãy đóng hồ sơ trước khi chuyển vào thùng rác.');
-      return store.trashProfile(id, clock());
+      const moved = store.trashProfile(id, clock());
+      if (moved) failedStarts.delete(id);
+      return moved;
     },
     restoreProfile(id) {
       const now = clock();

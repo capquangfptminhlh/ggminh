@@ -96,12 +96,13 @@ function renderProfiles() {
     const run = makeButton(runLabel, runAction, profile, () => runProfileAction(profile, runAction),
       {disabled: busy || (!session && unavailable) || !!(session?.stopping && !session.waitingForDialog)});
     const edit = makeButton('Sửa', 'edit', profile, () => openEditor(profile), {disabled: busy || !!session});
+    const inspect = makeButton('Kiểm tra', 'inspect', profile, () => checkProfileStorage(profile));
     const trash = makeButton('Bỏ vào thùng rác', 'trash', profile, () => runProfileAction(profile, 'trash'),
       {disabled: busy || !!session, danger: true});
-    controls.append(run, edit, trash);
+    controls.append(run, edit, inspect, trash);
     row.append(controls);
     if (previousFocus?.profileId === profile.id) {
-      nextFocus = [run, edit, trash].find(button => !button.disabled &&
+      nextFocus = [run, edit, inspect, trash].find(button => !button.disabled &&
         (button.dataset.action === previousFocus.action || (button === run && ['start', 'stop'].includes(previousFocus.action))));
     }
     return row;
@@ -208,6 +209,20 @@ const profileActions = {
   trash: { run: id => api.trashProfile(id), done: 'Đã chuyển hồ sơ vào thùng rác.', failed: 'Không thể chuyển hồ sơ vào thùng rác.' },
   restore: { run: id => api.restoreProfile(id), done: 'Đã khôi phục hồ sơ.', failed: 'Không thể khôi phục hồ sơ.' }
 };
+
+async function checkProfileStorage(profile) {
+  try {
+    const report = await api.inspectProfile(profile.id);
+    const detail = {
+      uninitialized:'Chưa có thư mục dữ liệu trình duyệt.',
+      separate:'Thư mục và các đường dẫn dữ liệu chính đã kiểm tra đều riêng.',
+      blocked:'Phát hiện vấn đề ở đường dẫn dữ liệu. Hãy giữ hồ sơ đóng.'
+    }[report.state];
+    feedback(workspaceFeedback,profile.name + ' · ' + detail,report.state==='blocked');
+  } catch (error) {
+    feedback(workspaceFeedback,errorMessage(error,'Không kiểm tra được dữ liệu hồ sơ.'),true);
+  }
+}
 
 async function runProfileAction(profile, action) {
   if (pending.has(profile.id)) return;
