@@ -246,4 +246,4 @@ class SessionSnapshots{
   fs.unlinkSync(file);return true;
  }
 }
-module.exports={SessionSnapshots,enumerate,safePath,decode};
+module.exports={SessionSnapshots,enumerate,safePath,decode,envelopeFor};

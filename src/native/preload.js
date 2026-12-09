@@ -5,6 +5,10 @@ const {contextBridge, ipcRenderer} = require('electron');
 contextBridge.exposeInMainWorld('lhm', {
   snapshot: () => ipcRenderer.invoke('native:snapshot'),
   inspectProfile: id => ipcRenderer.invoke('native:inspect-profile', id),
+  listProfileBackups: id => ipcRenderer.invoke('native:list-profile-backups', id),
+  createProfileBackup: (id, password) => ipcRenderer.invoke('native:create-profile-backup', id, password),
+  restoreProfileBackup: (id, backupId, password) => ipcRenderer.invoke('native:restore-profile-backup', id, backupId, password),
+  removeProfileBackup: (id, backupId) => ipcRenderer.invoke('native:remove-profile-backup', id, backupId),
   saveProfile: profile => ipcRenderer.invoke('native:save-profile', profile),
   startProfile: id => ipcRenderer.invoke('native:start-profile', id),
   stopProfile: id => ipcRenderer.invoke('native:stop-profile', id),

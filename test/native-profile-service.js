@@ -66,6 +66,16 @@ async function run() {
   await assert.rejects(service.startProfile(created.id), /Kiểm tra/i);
   assert.equal(calls.length,0,'Detected shared storage must block launch');
   fs.unlinkSync(shared);
+  assert.deepEqual(service.listProfileBackups(created.id), []);
+  const backupPassword = 'synthetic-backup-password';
+  const backup = service.createProfileBackup(created.id, backupPassword);
+  assert.equal(backup.files, 1);
+  assert.equal(service.listProfileBackups(created.id)[0].id, backup.id);
+  fs.writeFileSync(marker, 'Later synthetic fixture');
+  assert.throws(() => service.restoreProfileBackup(created.id, backup.id, 'wrong-password-long-enough'));
+  assert.equal(fs.readFileSync(marker, 'utf8'), 'Later synthetic fixture');
+  assert.equal(service.restoreProfileBackup(created.id, backup.id, backupPassword).restored, true);
+  assert.equal(fs.readFileSync(marker, 'utf8'), 'Synthetic fixture');
   assert.throws(() => service.saveProfile({...input,id:created.id,nativeBrowser:'edge'}), /hồ sơ mới/i);
   await service.startProfile(created.id);
   assert.equal(calls[0].engine_type,'firefox');
@@ -83,6 +93,7 @@ async function run() {
   assert.equal(service.snapshot().profiles.length,0);
   assert.equal(service.snapshot().trash[0].id,created.id);
   assert.equal(service.restoreProfile(created.id).id,created.id);
+  assert.equal(service.listProfileBackups(created.id)[0].id, backup.id);
 
   const claims = {version:2,licenseId:'lic_'+'a'.repeat(24),installationId:initial.license.installationId,
     customer:'Fixture',plan:'starter',maxProfiles:20,features:['profiles'],issuedAt:new Date(now).toISOString(),

@@ -82,7 +82,7 @@ input[readonly], select:disabled { background: var(--canvas); color: var(--muted
 .row-actions { display: flex; flex-wrap: wrap; gap: 7px; }
 .row-actions .button { font-size: .87rem; }
 .profile-row > .profile-feedback { grid-column: 1 / -1; margin-block: 0; }
-@container profiles (max-width: 780px) {
+@container profiles (max-width: 850px) {
   #profileList > .profile-row { grid-template-columns: minmax(0, 1fr) fit-content(40%); }
   #profileList .row-actions { grid-column: 1 / -1; }
 }
@@ -113,6 +113,11 @@ dialog::backdrop { background: #12213788; }
 .check-label { display: flex; min-height: 33px; gap: 9px; cursor: pointer; }
 .check-label input { flex: none; }
 .dialog-actions { display: flex; justify-content: flex-end; gap: 8px; }
+.backup-profile-name { margin-top: 4px; }
+.backup-restore { border-top: 1px solid var(--border); padding-top: 12px; }
+.backup-actions { display: flex; flex-wrap: wrap; gap: 7px; }
+.backup-restore > .backup-actions { margin-top: 4px; }
+#backupFeedback:empty { position: absolute; }
 @media (max-width: 850px) {
   .workspace-grid { grid-template-columns: minmax(0, 1fr); }
   .sidebar { grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; }

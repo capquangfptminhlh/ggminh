@@ -15,6 +15,12 @@ const profileFeedback = byId('profileFormFeedback');
 const workspaceFeedback = byId('workspaceFeedback');
 const licenseFeedback = byId('licenseFeedback');
 const licenseToken = byId('licenseToken');
+const backupDialog = byId('backupDialog');
+const backupPassword = byId('backupPassword');
+const backupSelect = byId('backupSelect');
+const backupFeedback = byId('backupFeedback');
+const formatBackupDate = new Intl.DateTimeFormat('vi-VN', {dateStyle:'short', timeStyle:'medium'});
+const formatBackupNumber = new Intl.NumberFormat('vi-VN', {maximumFractionDigits:1});
 const pending = new Set();
 const profileNotices = new Map();
 
@@ -24,6 +30,7 @@ let lastList = '';
 let lastTrash = '';
 let editing = null;
 let activating = false;
+let backupContext = null;
 
 function text(tag, value, className = '') {
   const element = document.createElement(tag);
@@ -117,9 +124,11 @@ function renderProfiles() {
       {disabled: busy || (!session && unavailable) || !!(session?.stopping && !session.waitingForDialog)});
     const edit = makeButton('Sửa', 'edit', profile, () => openEditor(profile), {disabled: busy || !!session});
     const inspect = makeButton('Kiểm tra', 'inspect', profile, () => checkProfileStorage(profile));
+    const backup = makeButton('Sao lưu', 'backup', profile, () => openBackups(profile), {disabled: busy || !!session});
+    backup.setAttribute('aria-haspopup', 'dialog');
     const trash = makeButton('Bỏ vào thùng rác', 'trash', profile, () => runProfileAction(profile, 'trash'),
       {disabled: busy || !!session, danger: true});
-    controls.append(run, edit, inspect, trash);
+    controls.append(run, edit, inspect, backup, trash);
     row.append(controls);
     const notice = text('p', '', 'profile-feedback feedback');
     notice.id = 'profile-notice-' + profile.id;
@@ -127,7 +136,7 @@ function renderProfiles() {
     renderProfileNotice(notice, profileNotices.get(profile.id));
     row.append(notice);
     if (previousFocus?.profileId === profile.id) {
-      nextFocus = [run, edit, inspect, trash].find(button => !button.disabled &&
+      nextFocus = [run, edit, inspect, backup, trash].find(button => !button.disabled &&
         (button.dataset.action === previousFocus.action || (button === run && ['start', 'stop'].includes(previousFocus.action))));
     }
     return row;
@@ -213,6 +222,7 @@ function refreshSnapshot() {
     renderTrash();
     renderLicense();
     renderEngines();
+    renderBackupControls();
     byId('newProfile').disabled = false;
     feedback(byId('connectionStatus'), 'Dữ liệu lưu trên máy');
   }).catch(error => {
@@ -278,6 +288,150 @@ async function runProfileAction(profile, action) {
     renderTrash();
   }
 }
+
+function isClosedProfile(id) {
+  return snapshot?.profiles.some(profile => profile.id === id) &&
+    !snapshot.active.some(session => session.profileId === id) && !pending.has(id);
+}
+
+function renderBackupControls() {
+  if (!backupContext) return;
+  const {id, busy, loading, backups} = backupContext;
+  const closed = isClosedProfile(id);
+  const disabled = !closed || busy || loading;
+  byId('backupUnavailable').hidden = closed;
+  byId('createBackup').disabled = disabled;
+  backupPassword.disabled = !closed || busy;
+  backupSelect.disabled = disabled || !backups.length;
+  byId('restoreBackup').disabled = backupSelect.disabled;
+  byId('removeBackup').disabled = backupSelect.disabled;
+  byId('closeBackup').disabled = busy;
+}
+
+function renderBackupList(context, preferred = '') {
+  backupSelect.replaceChildren(...context.backups.map(backup => {
+    const date = new Date(backup.createdAt);
+    const when = Number.isNaN(date.valueOf()) ? 'Không rõ thời điểm' : formatBackupDate.format(date);
+    const meta = formatBackupNumber.format(backup.files) + ' tệp, ' +
+      formatBackupNumber.format(backup.bytes / 1024) + ' KiB';
+    const option = text('option', when + ' · ' + meta);
+    option.value = backup.id;
+    return option;
+  }));
+  if (!context.backups.length) backupSelect.append(text('option', 'Chưa có bản sao lưu.'));
+  if (context.backups.some(backup => backup.id === preferred)) backupSelect.value = preferred;
+  renderBackupControls();
+}
+
+async function openBackups(profile) {
+  if (!isClosedProfile(profile.id) || backupDialog.open) return;
+  const context = {id:profile.id, loading:true, busy:false, backups:[]};
+  backupContext = context;
+  byId('backupProfileName').textContent = profile.name + ' · ' + browserNames[profile.nativeBrowser];
+  backupPassword.value = '';
+  renderBackupList(context);
+  feedback(backupFeedback, 'Đang tải danh sách bản sao lưu…');
+  backupDialog.showModal();
+  try {
+    const backups = await api.listProfileBackups(profile.id);
+    if (backupContext !== context) return;
+    context.backups = backups;
+    feedback(backupFeedback, '');
+  } catch (error) {
+    if (backupContext !== context) return;
+    feedback(backupFeedback, errorMessage(error, 'Không thể tải danh sách bản sao lưu.'), true);
+  } finally {
+    if (backupContext === context) {
+      context.loading = false;
+      renderBackupList(context);
+    }
+  }
+}
+
+const backupActions = {
+  create: {
+    password:true, progress:'Đang tạo bản sao lưu…', done:'Đã tạo bản sao lưu.', failed:'Không thể sao lưu hồ sơ.',
+    execute:(id, selection, password) => api.createProfileBackup(id, password),
+    update:(context, result) => {
+      context.backups.unshift(result);
+      renderBackupList(context, result.id);
+    }
+  },
+  restore: {
+    selection:true, password:true, progress:'Đang khôi phục dữ liệu…',
+    done:'Đã khôi phục dữ liệu hồ sơ.', failed:'Không thể khôi phục bản sao lưu.', canceled:'Đã hủy khôi phục.',
+    execute:(id, selection, password) => api.restoreProfileBackup(id, selection, password)
+  },
+  remove: {
+    selection:true, progress:'Đang xóa bản sao lưu…',
+    done:'Đã xóa bản sao lưu.', failed:'Không thể xóa bản sao lưu.', canceled:'Đã hủy xóa bản sao lưu.',
+    execute:(id, selection) => api.removeProfileBackup(id, selection),
+    update:(context, result, selection) => {
+      context.backups = context.backups.filter(backup => backup.id !== selection);
+      renderBackupList(context);
+    }
+  }
+};
+
+async function runBackupAction(name) {
+  const context = backupContext;
+  if (!context || context.loading || context.busy || !isClosedProfile(context.id)) return;
+  const action = backupActions[name];
+  const selection = backupSelect.value;
+  if (action.selection && !context.backups.some(backup => backup.id === selection)) return;
+  const password = action.password ? backupPassword.value : '';
+  if (action.password && (password.length < 12 || password.length > 256)) {
+    feedback(backupFeedback, 'Nhập mật khẩu từ 12 đến 256 ký tự.', true);
+    backupPassword.focus();
+    return;
+  }
+
+  const previousFocus = document.activeElement;
+  backupPassword.value = '';
+  context.busy = true;
+  renderBackupControls();
+  feedback(backupFeedback, action.progress);
+  try {
+    const result = await action.execute(context.id, selection, password);
+    if (backupContext !== context) return;
+    if (!result) throw Error(action.failed);
+    if (result.canceled) {
+      feedback(backupFeedback, action.canceled);
+    } else {
+      action.update?.(context, result, selection);
+      feedback(backupFeedback, action.done);
+    }
+  } catch (error) {
+    if (backupContext === context) {
+      feedback(backupFeedback, errorMessage(error, action.failed), true);
+    }
+  } finally {
+    context.busy = false;
+    if (backupContext === context) {
+      renderBackupControls();
+      const focus = previousFocus instanceof HTMLElement && !previousFocus.matches(':disabled')
+        ? previousFocus : byId('closeBackup');
+      focus.focus();
+    }
+  }
+}
+
+byId('backupForm').addEventListener('submit', event => {
+  event.preventDefault();
+  void runBackupAction('create');
+});
+byId('restoreBackup').addEventListener('click', () => runBackupAction('restore'));
+byId('removeBackup').addEventListener('click', () => runBackupAction('remove'));
+byId('closeBackup').addEventListener('click', () => backupDialog.close());
+backupDialog.addEventListener('cancel', event => {
+  if (backupContext?.busy) event.preventDefault();
+});
+backupDialog.addEventListener('close', () => {
+  if (!backupDialog.open) {
+    backupContext = null;
+    backupPassword.value = '';
+  }
+});
 
 function openEditor(profile = null) {
   editing = profile;

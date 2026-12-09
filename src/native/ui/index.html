@@ -122,5 +122,38 @@
       </div>
     </form>
   </dialog>
+
+  <dialog id="backupDialog" aria-labelledby="backupTitle" aria-describedby="backupScope">
+    <form id="backupForm" class="dialog-form" novalidate>
+      <div>
+        <h2 id="backupTitle">Sao lưu và khôi phục</h2>
+        <p id="backupProfileName" class="backup-profile-name muted"></p>
+      </div>
+      <p id="backupScope" class="field-help">Bản sao lưu được mã hóa và lưu trên máy, dùng cho đúng hồ sơ trên bản cài này.</p>
+      <p id="backupUnavailable" class="feedback" data-error="true" hidden>Hãy đóng hồ sơ để sao lưu hoặc khôi phục.</p>
+      <div class="field">
+        <label for="backupPassword">Mật khẩu bản sao lưu</label>
+        <input id="backupPassword" type="password" minlength="12" maxlength="256" autocomplete="off" spellcheck="false"
+          aria-describedby="backupPasswordHelp" autofocus>
+        <p id="backupPasswordHelp" class="field-help">Dùng 12–256 ký tự. Hãy giữ mật khẩu để mở lại bản sao lưu.</p>
+      </div>
+      <div class="backup-actions">
+        <button id="createBackup" class="button primary" type="submit" disabled>Tạo bản sao lưu</button>
+      </div>
+      <div class="field backup-restore">
+        <label for="backupSelect">Bản sao lưu đã tạo</label>
+        <select id="backupSelect" aria-describedby="backupRestoreHelp" disabled></select>
+        <p id="backupRestoreHelp" class="field-help">Khôi phục thay dữ liệu trình duyệt hiện tại bằng bản đã chọn. Bạn có thể cần đăng nhập lại vào trang web.</p>
+        <div class="backup-actions">
+          <button id="restoreBackup" class="button" type="button" disabled>Khôi phục dữ liệu</button>
+          <button id="removeBackup" class="button danger" type="button" disabled>Xóa bản sao lưu</button>
+        </div>
+      </div>
+      <p id="backupFeedback" class="feedback" role="status" aria-live="polite"></p>
+      <div class="dialog-actions">
+        <button id="closeBackup" class="button" type="button">Đóng</button>
+      </div>
+    </form>
+  </dialog>
 </body>
 </html>

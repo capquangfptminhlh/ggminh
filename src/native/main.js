@@ -54,9 +54,31 @@ async function start() {
     closeNotice ??= dialog.showMessageBox(window, {type:'info', message:'Hãy đóng các hồ sơ trước khi thoát LHM.'})
       .finally(() => {closeNotice = null;});
   });
+  let backupConfirmationOpen = false;
+  async function confirmBackupChange(message, detail, label, change) {
+    if (backupConfirmationOpen) return {canceled:true};
+    backupConfirmationOpen = true;
+    try {
+      const {response} = await dialog.showMessageBox(window, {
+        type:'warning', message, detail, buttons:['Hủy',label], defaultId:0, cancelId:0, noLink:true
+      });
+      return response === 1 ? change() : {canceled:true};
+    } finally {
+      backupConfirmationOpen = false;
+    }
+  }
   const handlers = {
     snapshot:service.snapshot,
     'inspect-profile':service.inspectProfile,
+    'list-profile-backups':service.listProfileBackups,
+    'create-profile-backup':service.createProfileBackup,
+    'restore-profile-backup':(id, backupId, password) => confirmBackupChange(
+      'Khôi phục dữ liệu hồ sơ từ bản sao lưu?',
+      'Thao tác thay thế dữ liệu trang web được sao lưu trong hồ sơ này. Hãy lưu dữ liệu hiện tại trước nếu cần.',
+      'Khôi phục', () => service.restoreProfileBackup(id, backupId, password)),
+    'remove-profile-backup':(id, backupId) => confirmBackupChange(
+      'Xóa bản sao lưu đã chọn?', 'Bản sao lưu sẽ bị xóa vĩnh viễn.',
+      'Xóa bản sao lưu', () => service.removeProfileBackup(id, backupId)),
     'save-profile':service.saveProfile,
     'start-profile':service.startProfile,
     'stop-profile':service.stopProfile,

@@ -10,6 +10,7 @@ const {resolveNativeEngineType} = require('../engine/EngineFactory');
 const {isolatedPaths, rejectSymlinks} = require('../privacy/isolation');
 const {LicenseManager, verifyLicense} = require('../licensing/manager');
 const {LicensePolicy} = require('../licensing/enforcement');
+const {NativeProfileBackups} = require('./profileBackups');
 
 const editions = {
   qa: {id:'com.lhmcrm.browser.native.qa', name:'LHM Browser Native QA'},
@@ -94,6 +95,7 @@ function createNativeService({storageDir, edition, clock = Date.now,
   const launcher = launcherFactory(store, {nativeOnly:true});
   store.licensePolicy = policy;
   launcher.licensePolicy = policy;
+  const backups = new NativeProfileBackups(store, launcher, manager.installationId);
   const failedStarts = new Map();
 
   function licenseView() {
@@ -138,6 +140,10 @@ function createNativeService({storageDir, edition, clock = Date.now,
 
   return {
     inspectProfile,
+    listProfileBackups: id => backups.list(id),
+    createProfileBackup: (id, password) => backups.create(id, password),
+    restoreProfileBackup: (id, backupId, password) => backups.restore(id, backupId, password),
+    removeProfileBackup: (id, backupId) => backups.remove(id, backupId),
     snapshot() {
       return {edition:edition.mode, profiles:store.getProfiles().map(profileView),
         trash:recoverableProfiles(clock()).map(profile => ({...profileView(profile), expiresAt:profile.expiresAt})),
@@ -171,6 +177,7 @@ function createNativeService({storageDir, edition, clock = Date.now,
       existingProfile(id);
       policy.require('profiles');
       try {
+        backups.recover(id);
         if (inspectProfile(id).state === 'blocked') throw Error('Kiểm tra lưu trữ chưa đạt. Giữ hồ sơ đóng và kiểm tra thư mục dữ liệu.');
         const started = await launcher.start(id);
         failedStarts.delete(id);
