@@ -11,9 +11,9 @@ const {setTimeout: delay} = require('node:timers/promises');
 const product = 'LHM Browser Native';
 const productId = 'com.lhmcrm.browser.native';
 const playwrightVersion = '1.62.0';
-const baselineVersion = '5.8.0';
-const baselineSha256 = '0dfd32b56e64bf20073b611e5cc6449ca9875e99e4d222e254fb59dcd83aaee9';
-const candidateVersion = '5.8.1';
+const baselineVersion = '5.8.1';
+const baselineSha256 = 'a03b8eb21c4ca5cb9b1ada6c6dc86e4586ee997a232693477570088b986d61fc';
+const candidateVersion = '5.9.0';
 const licensePattern = /^lhmlic1\.[\w-]+\.[\w-]+$/;
 const installationIdPattern = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i;
 const browserCases = new Map([['chrome', 'chrome'], ['edge', 'edge'], ['firefox', 'firefox'], ['chrome-control', 'chrome']]);
@@ -123,7 +123,7 @@ function makeFixture() {
       response.writeHead(200, {
         'Cache-Control': 'no-store',
         'Content-Type': 'text/html; charset=utf-8',
-        'Set-Cookie': `qa_mark=${browserCase}; Max-Age=86400; Path=/; SameSite=Lax; HttpOnly`
+        'Set-Cookie': `qa_mark=${observation.nextMarker}; Max-Age=86400; Path=/; SameSite=Lax; HttpOnly`
       }).end(`<!doctype html><title>LHM local test fixture</title><script>
         (async () => {
           const result = {};
@@ -131,7 +131,7 @@ function makeFixture() {
             try { result[name] = (await navigator.permissions.query({name})).state; }
             catch { result[name] = 'unavailable'; }
           }
-          const marker = ${JSON.stringify(browserCase)};
+          const marker = ${JSON.stringify(observation.nextMarker)};
           const localStorageValue = localStorage.getItem('qa-mark');
           localStorage.setItem('qa-mark', marker);
           const database = await new Promise((resolve, reject) => {
@@ -291,16 +291,16 @@ async function waitForLoopbackEvidence(page, profile, observation) {
   }
 }
 
-async function visitProfile(page, fixture, profile, browserCase, expectedCookie = null) {
-  const observation = {};
+async function visitProfile(page, fixture, profile, browserCase, expectedMarker = null, nextMarker = browserCase) {
+  const observation = {nextMarker};
   fixture.observations.set(browserCase, observation);
   await profileAction(page, profile, 'start').click();
   await waitForProfileLaunch(page, profile);
   await waitForLoopbackEvidence(page, profile, observation);
   check(observation.firstRequest.browser === browserCases.get(browserCase), 'The loopback request came from an unexpected browser');
+  const expectedCookie = expectedMarker === null ? null : `qa_mark=${expectedMarker}`;
   check(observation.firstRequest.cookie === expectedCookie, 'The loopback origin received an unexpected profile cookie');
   const {permissions, localStorageValue, indexedDbValue} = observation.storage;
-  const expectedMarker = expectedCookie === null ? null : browserCase;
   check(localStorageValue === expectedMarker && indexedDbValue === expectedMarker,
     'The loopback origin observed unexpected localStorage or IndexedDB profile markers');
   check(['geolocation', 'camera', 'microphone'].every(name => permissions[name] === 'denied'),
@@ -309,6 +309,71 @@ async function visitProfile(page, fixture, profile, browserCase, expectedCookie 
   // The local Firefox run observed a supervised process draining more than 30 seconds after session data was flushed.
   const closeTimeout = browserCase === 'firefox' ? 60000 : 30000;
   await waitFor(async () => !(await snapshot(page)).active.some(item => item.profileId === profile.id), 'the browser profile to close', closeTimeout);
+}
+
+async function chooseRestoreConfirmation(app, choice) {
+  // Script the operator's decision only inside this isolated acceptance process.
+  await app.evaluate(({dialog}, response) => {
+    const show = dialog.showMessageBox;
+    dialog.showMessageBox = function (...args) {
+      const options = args.at(-1);
+      if (options?.message !== 'Khôi phục dữ liệu hồ sơ từ bản sao lưu?') return show.apply(this, args);
+      dialog.showMessageBox = show;
+      if (options.defaultId !== 0 || options.cancelId !== 0 || options.buttons?.length !== 2) {
+        throw Error('Invalid restore confirmation buttons');
+      }
+      return Promise.resolve({response});
+    };
+  }, choice);
+}
+
+async function verifyProfileBackup(app, page, fixture, profile, browserCase, verifyRejections) {
+  const password = 'Synthetic acceptance backup passphrase';
+  const changed = browserCase + '-backup-test-change';
+  const notice = page.locator('#backupFeedback');
+  const backupList = page.locator('#backupSelect');
+  const close = async () => {
+    await page.locator('#closeBackup').click();
+    await page.locator('#backupDialog').waitFor({state:'hidden'});
+  };
+  const open = async () => {
+    await profileAction(page, profile, 'backup').click();
+    await page.locator('#backupDialog[open]').waitFor();
+  };
+  const restore = async (candidatePassword, choice) => {
+    await chooseRestoreConfirmation(app, choice);
+    await page.locator('#backupPassword').fill(candidatePassword);
+    await page.locator('#restoreBackup').click();
+  };
+
+  await open();
+  await page.locator('#backupPassword').fill(password);
+  await page.locator('#createBackup').click();
+  await notice.filter({hasText:'Đã tạo bản sao lưu.'}).waitFor();
+  const id = await backupList.inputValue();
+  check(id.length > 0 && !(await page.locator('#backupPassword').inputValue()),
+    'The new profile backup was not selected or the password was retained');
+  await close();
+  await visitProfile(page, fixture, profile, browserCase, browserCase, changed);
+
+  if (verifyRejections) {
+    await open();
+    await backupList.selectOption(id);
+    await restore(password, 0);
+    await notice.filter({hasText:'Đã hủy khôi phục.'}).waitFor();
+    await restore('Wrong synthetic acceptance passphrase', 1);
+    await page.locator('#backupFeedback[data-error="true"]').waitFor();
+    await close();
+    await visitProfile(page, fixture, profile, browserCase, changed, changed);
+  }
+
+  await open();
+  await backupList.selectOption(id);
+  await restore(password, 1);
+  await notice.filter({hasText:'Đã khôi phục dữ liệu hồ sơ.'}).waitFor();
+  check(!(await page.locator('#backupPassword').inputValue()), 'The restore operation retained the password');
+  await close();
+  await visitProfile(page, fixture, profile, browserCase, browserCase);
 }
 
 async function enterLicense(page, token, accepted) {
@@ -415,8 +480,8 @@ async function main() {
     check(baselineInstaller && path.isAbsolute(baselineInstaller) && fileIsRegular(baselineInstaller),
       'Supply the public baseline as a regular absolute installer path');
     report.baselineInstallerSha256 = await sha256(baselineInstaller);
-    check(report.baselineInstallerSha256 === baselineSha256, 'The public 5.8.0 baseline did not match its pinned SHA-256');
-    pass('The public 5.8.0 baseline matches its pinned SHA-256');
+    check(report.baselineInstallerSha256 === baselineSha256, `The public ${baselineVersion} baseline did not match its pinned SHA-256`);
+    pass(`The public ${baselineVersion} baseline matches its pinned SHA-256`);
 
     stage = 'empty destination and silent per-user installation';
     const appDataRoot = fs.realpathSync(process.env.APPDATA);
@@ -431,7 +496,7 @@ async function main() {
     await runNsis(baselineInstaller, installArgs);
     check(fileIsRegular(exe) && fileIsRegular(uninstaller), 'The installer did not create the expected application and uninstaller');
     check(!fs.existsSync(userData), 'The installer populated the commercial data directory before first launch');
-    pass('Silent per-user NSIS installation of 5.8.0 creates the executable in an empty destination');
+    pass(`Silent per-user NSIS installation of ${baselineVersion} creates the executable in an empty destination`);
 
     stage = 'first launch with a fresh trial';
     fixture.server.listen(0, '127.0.0.1');
@@ -505,30 +570,39 @@ async function main() {
     stage = 'baseline restart with distinct stored markers on the same origin';
     await closeApp();
     checkPersistence(await openApp(_electron, baselineVersion), activated.expiresAt);
-    await visitProfile(page, fixture, profiles.get('chrome'), 'chrome', 'qa_mark=chrome');
-    await visitProfile(page, fixture, profiles.get('chrome-control'), 'chrome-control', 'qa_mark=chrome-control');
-    pass('5.8.0 restart retains the license, four profiles and distinct cookie, localStorage and IndexedDB values on the same origin');
+    await visitProfile(page, fixture, profiles.get('chrome'), 'chrome', 'chrome');
+    await visitProfile(page, fixture, profiles.get('chrome-control'), 'chrome-control', 'chrome-control');
+    pass(`${baselineVersion} restart retains the license, four profiles and distinct cookie, localStorage and IndexedDB values on the same origin`);
 
-    stage = 'silent 5.8.0 to 5.8.1 upgrade and data continuity';
+    stage = `silent ${baselineVersion} to ${candidateVersion} upgrade and data continuity`;
     await closeApp();
     check(await sha256(installer) === expectedHash, 'The installer bytes changed before the upgrade');
     // electron-builder waits for its old uninstaller before extracting and installing the new payload.
     report.upgradeSeconds = await runNsis(installer, installArgs, 360000);
     checkPersistence(await openApp(_electron, candidateVersion), activated.expiresAt);
     report.candidateVersion = candidateVersion;
-    await visitProfile(page, fixture, profiles.get('chrome'), 'chrome', 'qa_mark=chrome');
-    await visitProfile(page, fixture, profiles.get('chrome-control'), 'chrome-control', 'qa_mark=chrome-control');
-    pass('Silent upgrade from 5.8.0 to 5.8.1 retains the activated license, profile settings and distinct stored markers');
+    await visitProfile(page, fixture, profiles.get('chrome'), 'chrome', 'chrome');
+    await visitProfile(page, fixture, profiles.get('chrome-control'), 'chrome-control', 'chrome-control');
+    pass(`Silent upgrade from ${baselineVersion} to ${candidateVersion} retains the activated license, profile settings and distinct stored markers`);
 
-    stage = '5.8.1 signed license renewal';
+    stage = `${candidateVersion} signed license renewal`;
     const renewed = await enterLicense(page, renewalToken, true);
     check(Date.parse(renewed.expiresAt) > Date.parse(activated.expiresAt), 'The renewal did not extend the license expiration');
     checkPersistence(await snapshot(page), renewed.expiresAt);
-    pass('5.8.1 accepts the signed renewal and extends the expiration');
+    pass(`${candidateVersion} accepts the signed renewal and extends the expiration`);
 
     stage = 'row-local storage feedback at compact width while scrolled';
     await verifyScrolledProfileNotice(page);
-    pass('5.8.1 keeps the profile actions and storage inspection notice readable in their scrolled row at 900px');
+    pass(`${candidateVersion} keeps the profile actions and storage inspection notice readable in their scrolled row at 900px`);
+
+    for (const browserCase of ['chrome', 'edge', 'firefox']) {
+      stage = browserCase + ' encrypted backup and restore of synthetic site data';
+      await verifyProfileBackup(app, page, fixture, profiles.get(browserCase), browserCase, browserCase === 'chrome');
+      pass(browserCase + ' restores its own cookie, localStorage and IndexedDB after an encrypted profile backup');
+    }
+    stage = 'independent stored markers after backup and restore';
+    await visitProfile(page, fixture, profiles.get('chrome-control'), 'chrome-control', 'chrome-control');
+    pass('Restoring the first Chrome profile did not change the second profile’s stored markers');
 
     stage = 'redacted workspace evidence and clean exit';
     const screenshot = await page.screenshot({mask: [page.locator('#installationId'), page.locator('#licenseToken')]});
@@ -543,7 +617,7 @@ async function main() {
     check(identity.installationId === installationId, 'Uninstall did not retain the synthetic installation identity');
     pass('Silent uninstall removes the executable and retains the synthetic app data');
 
-    stage = 'clean 5.8.1 installation and new trial';
+    stage = `clean ${candidateVersion} installation and new trial`;
     const retainedRoot = fs.mkdtempSync(path.join(appDataRoot, 'lhm-native-acceptance-retained-'));
     check(isBelow(appDataRoot, retainedRoot) && path.relative(retainedRoot, fs.realpathSync(retainedRoot)) === '' &&
       isBelow(appDataRoot, userData) && path.relative(userData, fs.realpathSync(userData)) === '',
@@ -553,14 +627,14 @@ async function main() {
     check(await sha256(installer) === expectedHash, 'The installer bytes changed before the clean installation');
     await runNsis(installer, installArgs);
     check(!fs.existsSync(userData) && fileIsRegular(exe) && fileIsRegular(uninstaller),
-      'The clean 5.8.1 installer did not preserve an unused app data location');
+      `The clean ${candidateVersion} installer did not preserve an unused app data location`);
     const fresh = await openApp(_electron, candidateVersion);
     check(fresh.edition === 'commercial' && fresh.license.state === 'trial' && fresh.license.maxProfiles === 10 &&
       installationIdPattern.test(fresh.license.installationId) && fresh.license.installationId !== installationId &&
       !fresh.profiles.length && !fresh.trash.length && !fresh.active.length,
-      'Clean 5.8.1 application did not start a separate empty trial');
-    pass('Clean 5.8.1 installation opens an empty workspace with its own ten-profile trial');
-    stage = 'uninstalling the fresh 5.8.1 installation';
+      `Clean ${candidateVersion} application did not start a separate empty trial`);
+    pass(`Clean ${candidateVersion} installation opens an empty workspace with its own ten-profile trial`);
+    stage = `uninstalling the fresh ${candidateVersion} installation`;
     await closeApp();
     await uninstallNsis(uninstaller, installRoot);
     await waitFor(() => !fs.existsSync(exe), 'clean installation uninstall to remove the executable');
