@@ -7,7 +7,7 @@ const Store = require('../db/store');
 const BrowserLauncher = require('../engine/browserLauncher');
 const {safeWebUrl} = require('../engine/launchArgs');
 const {resolveNativeEngineType} = require('../engine/EngineFactory');
-const {isolatedPaths, rejectSymlinks} = require('../privacy/isolation');
+const {assertProfileId, isolatedPaths, rejectSymlinks} = require('../privacy/isolation');
 const {LicenseManager, verifyLicense} = require('../licensing/manager');
 const {LicensePolicy} = require('../licensing/enforcement');
 const {NativeProfileBackups} = require('./profileBackups');
@@ -90,13 +90,15 @@ function profileView(profile) {
     ...(typeof blockSitePermissions === 'boolean' ? {blockSitePermissions} : {})};
 }
 
+function normalizedGroup(group) {
+  if (typeof group !== 'string' || group.trim().length > 100 || /[\u0000-\u001f\u007f-\u009f]/.test(group))
+    throw Error('Nhóm phải là văn bản một dòng, tối đa 100 ký tự.');
+  return group.trim() || 'Default';
+}
+
 function profileOrganization(input) {
   const fields = {};
-  if (input.group !== undefined) {
-    if (typeof input.group !== 'string' || input.group.trim().length > 100 || /[\u0000-\u001f\u007f-\u009f]/.test(input.group))
-      throw Error('Nhóm phải là văn bản một dòng, tối đa 100 ký tự.');
-    fields.group = input.group.trim() || 'Default';
-  }
+  if (input.group !== undefined) fields.group = normalizedGroup(input.group);
   if (input.notes !== undefined) {
     if (typeof input.notes !== 'string' || input.notes.length > 2000 || /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f]/.test(input.notes))
       throw Error('Ghi chú phải là văn bản tối đa 2.000 ký tự.');
@@ -187,6 +189,40 @@ function createNativeService({storageDir, edition, clock = Date.now, readBrowser
     return icon;
   }
 
+  function updateSelectedProfiles(ids, group) {
+    if (!Array.isArray(ids) || !ids.length) throw Error('Hãy chọn ít nhất một hồ sơ.');
+    const selected = new Set();
+    for (const id of ids) {
+      try { selected.add(assertProfileId(id)); }
+      catch { throw Error('Mã hồ sơ không hợp lệ.'); }
+    }
+
+    const byId = new Map(store.getProfiles().map(profile => [profile.id,profile]));
+    const profiles = [];
+    const skipped = [];
+    for (const id of selected) {
+      const profile = byId.get(id);
+      try { resolveNativeEngineType(profile); }
+      catch { skipped.push({id,reason:'missing'}); continue; }
+      if (launcher.isBusy(id)) skipped.push({id,reason:'busy'});
+      else if (group !== undefined && profileView(profile).group === group)
+        skipped.push({id,reason:'unchanged'});
+      else profiles.push(profile);
+    }
+
+    const changed = profiles.map(profile => profile.id);
+    if (changed.length) {
+      store.applyNativeProfileBatch(changed,{group,now:clock()});
+      if (group === undefined) {
+        for (const id of changed) failedStarts.delete(id);
+        activity.recordMany('profile-trashed',profiles);
+      } else {
+        activity.recordMany('profile-updated',profiles);
+      }
+    }
+    return {changed,skipped};
+  }
+
   function runBackup(action, id, operation) {
     const profile = existingProfile(id);
     const result = operation();
@@ -263,6 +299,12 @@ function createNativeService({storageDir, edition, clock = Date.now, readBrowser
       if (!result.success) throw Error('Hồ sơ đã dừng hoặc đang xử lý yêu cầu đóng.');
       activity.record('profile-close-requested',profile);
       return {success:true,pendingExit:!!result.pendingExit};
+    },
+    moveSelectedProfiles(ids, group) {
+      return updateSelectedProfiles(ids,normalizedGroup(group));
+    },
+    trashSelectedProfiles(ids) {
+      return updateSelectedProfiles(ids);
     },
     trashProfile(id) {
       const profile = existingProfile(id);

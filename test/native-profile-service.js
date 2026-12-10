@@ -215,6 +215,107 @@ async function run() {
   assert.throws(() => restarted.saveProfile(input), /hết hạn/i);
 }
 
-run().then(() => console.log('Native profile service: edition, profile lifecycle and offline licensing PASS'))
+function runBatch() {
+  const storageDir = path.join(root,'batch');
+  let now = Date.parse('2026-12-07T06:00:00Z');
+  let store;
+  const busy = new Set();
+  const options = {storageDir,edition,clock:() => now,launcherFactory:currentStore => {
+    store = currentStore;
+    return {listActive:() => [],isBusy:id => busy.has(id),findNativeBrowserBinary:() => null};
+  }};
+  const service = createNativeService(options);
+  const fixture = {startUrl:'https://example.test/',group:'Cũ',notes:'Thông tin riêng tư'};
+  const first = service.saveProfile({...fixture,name:'One',nativeBrowser:'firefox'});
+  const second = service.saveProfile({...fixture,name:'Two',nativeBrowser:'edge'});
+  const running = service.saveProfile({...fixture,name:'In use',nativeBrowser:'chrome'});
+  const unchanged = service.saveProfile({...fixture,name:'Same group',nativeBrowser:'chrome',group:'Mới'});
+  const legacy = store.saveProfile({name:'Legacy fixture',startUrl:fixture.startUrl,engine:'chromium'});
+  busy.add(running.id);
+
+  const readStore = () => fs.readFileSync(store.dbFile,'utf8');
+  const readActivity = () => fs.readFileSync(path.join(storageDir,'native-activity.json'),'utf8');
+  const save = store.saveData.bind(store);
+  let writes = 0;
+  let fail = false;
+  store.saveData = (next) => {
+    writes++;
+    if (fail) throw Error('simulated storage failure');
+    return save(next);
+  };
+
+  now += 1000;
+  assert.deepEqual(service.moveSelectedProfiles(
+    [first.id,running.id,first.id,'missing',legacy.id,unchanged.id,second.id],'  Mới  '
+  ),{
+    changed:[first.id,second.id],
+    skipped:[
+      {id:running.id,reason:'busy'},{id:'missing',reason:'missing'},
+      {id:legacy.id,reason:'missing'},{id:unchanged.id,reason:'unchanged'}
+    ]
+  });
+  assert.equal(writes,1,'Move should write the store once');
+  assert.equal(store.getProfile(first.id).group,'Mới');
+  assert.equal(store.getProfile(second.id).group,'Mới');
+  assert.equal(store.getProfile(running.id).group,'Cũ');
+  assert.equal(store.getProfile(first.id).notes,fixture.notes);
+  assert.deepEqual(service.snapshot().activity.slice(0,2).map(event => [event.action,event.profileId]),[
+    ['profile-updated',second.id],['profile-updated',first.id]
+  ]);
+
+  const dataBeforeFailure = readStore();
+  const logBeforeFailure = readActivity();
+  fail = true;
+  assert.throws(() => service.moveSelectedProfiles([first.id,second.id],'Hỏng'), /storage failure/);
+  assert.throws(() => service.trashSelectedProfiles([first.id,second.id]), /storage failure/);
+  assert.equal(writes,3);
+  assert.equal(readStore(),dataBeforeFailure);
+  assert.equal(readActivity(),logBeforeFailure);
+  assert.equal(store.getProfile(first.id).group,'Mới');
+  assert.equal(store.getProfile(second.id).group,'Mới');
+  assert.deepEqual(store.getTrashedProfiles(),[]);
+  fail = false;
+
+  assert.throws(() => service.moveSelectedProfiles(first.id,'Vắng'), /hồ sơ/i);
+  assert.throws(() => service.trashSelectedProfiles([]), /hồ sơ/i);
+  assert.throws(() => service.trashSelectedProfiles([first.id,'../unsafe']), /hồ sơ/i);
+  assert.throws(() => service.moveSelectedProfiles([first.id]), /nhóm/i);
+  assert.throws(() => service.moveSelectedProfiles([first.id],'invalid\nname'), /nhóm/i);
+  assert.equal(writes,3);
+  assert.deepEqual(service.moveSelectedProfiles([unchanged.id,running.id],'Mới'),{
+    changed:[],skipped:[{id:unchanged.id,reason:'unchanged'},{id:running.id,reason:'busy'}]
+  });
+  assert.equal(writes,3,'A batch with no changed profiles should not write');
+  assert.equal(readActivity(),logBeforeFailure);
+  assert.deepEqual(service.moveSelectedProfiles([unchanged.id],' '),{changed:[unchanged.id],skipped:[]});
+  assert.equal(store.getProfile(unchanged.id).group,'Default');
+
+  const profileDir = path.join(storageDir,'gecko-profiles',first.id);
+  const marker = path.join(profileDir,'cookies.sqlite');
+  fs.mkdirSync(profileDir,{recursive:true});
+  fs.writeFileSync(marker,'saved browser data');
+  assert.deepEqual(service.trashSelectedProfiles([running.id,first.id,'missing',second.id,first.id]),{
+    changed:[first.id,second.id],
+    skipped:[{id:running.id,reason:'busy'},{id:'missing',reason:'missing'}]
+  });
+  assert.equal(writes,5,'Trash should write the store once');
+  assert(!readActivity().includes(fixture.notes));
+  assert(!readActivity().includes(fixture.startUrl));
+  assert.deepEqual(service.snapshot().activity.slice(0,2).map(event => [event.action,event.profileId]),[
+    ['profile-trashed',second.id],['profile-trashed',first.id]
+  ]);
+
+  const restarted = createNativeService(options);
+  const trash = restarted.snapshot().trash;
+  assert.deepEqual(trash.map(profile => profile.id),[first.id,second.id]);
+  assert.equal(trash[0].expiresAt,new Date(now+30*86400000).toISOString());
+  assert.equal(restarted.restoreProfile(first.id).group,'Mới');
+  assert.equal(fs.readFileSync(marker,'utf8'),'saved browser data');
+  assert.deepEqual(restarted.trashSelectedProfiles([second.id]),{
+    changed:[],skipped:[{id:second.id,reason:'missing'}]
+  });
+}
+
+run().then(runBatch).then(() => console.log('Native profile service: edition, lifecycle, offline licensing and batch operations PASS'))
   .catch(error => {console.error(error);process.exitCode=1;})
   .finally(() => fs.rmSync(root,{recursive:true,force:true}));

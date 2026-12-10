@@ -3,7 +3,7 @@ const path = require('path');
 const crypto = require('crypto');
 const { validateProxy } = require('../health/proxyValidation');
 const { safeWebUrls } = require('../engine/launchArgs');
-const {resolveEngineType,nativeBrowserSpec,SUPPORTED}=require('../engine/EngineFactory');
+const {resolveEngineType,resolveNativeEngineType,nativeBrowserSpec,SUPPORTED}=require('../engine/EngineFactory');
 const {rejectSymlinks}=require('../privacy/isolation');
 const {withProfileMutationLock,acquireProfileMutationLock}=require('../engine/profileProcessLock');
 function cleanTags(input) {
@@ -431,6 +431,29 @@ class Store {
     try { this.saveData(); }
     catch(error) { this.data = previous; throw error; }
     return true;
+  }
+  applyNativeProfileBatch(ids, {group, now}) {
+    const selected = new Set(ids.map(assertId));
+    if (!selected.size) return;
+    const previous = this.data;
+    const profiles = previous.profiles.filter(profile => selected.has(profile.id));
+    if (profiles.length !== selected.size) throw Error('Hồ sơ không tồn tại.');
+    for (const profile of profiles) resolveNativeEngineType(profile);
+
+    const at = new Date(now).toISOString();
+    const next = group === undefined ? {
+      ...previous,
+      profiles: previous.profiles.filter(profile => !selected.has(profile.id)),
+      trash: [...(previous.trash || []), ...profiles.map(profile => ({
+        profile: structuredClone(profile), deletedAt: at
+      }))]
+    } : {
+      ...previous,
+      profiles: previous.profiles.map(profile => selected.has(profile.id) ?
+        {...profile, group, updatedAt: at} : profile)
+    };
+    this.saveData(next);
+    this.data = next;
   }
   restoreTrashedProfile(id, now = Date.now()) {
     assertId(id);

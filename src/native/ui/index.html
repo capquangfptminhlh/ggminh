@@ -98,9 +98,20 @@
             </select>
           </label>
         </div>
+        <div id="bulkToolbar" class="bulk-toolbar" aria-label="Thao tác với hồ sơ đã chọn" hidden>
+          <p id="selectionCount" role="status"></p>
+          <div class="bulk-actions">
+            <button id="bulkGroup" class="button" type="button" aria-haspopup="dialog">Đổi nhóm</button>
+            <button id="bulkTrash" class="button danger" type="button" aria-haspopup="dialog">Chuyển vào thùng rác</button>
+            <button id="clearSelection" class="button" type="button">Bỏ chọn</button>
+          </div>
+        </div>
         <p id="workspaceFeedback" class="feedback" role="status" aria-live="polite"></p>
-        <div class="profile-columns" aria-hidden="true">
-          <span>Tên và trình duyệt</span>
+        <div class="profile-columns">
+          <label class="select-all-label">
+            <input id="selectAllProfiles" type="checkbox" aria-label="Chọn tất cả hồ sơ đã đóng trong kết quả" disabled>
+            <span>Tên và trình duyệt</span>
+          </label>
           <span>Trạng thái</span>
           <span>Thao tác</span>
         </div>
@@ -217,6 +228,26 @@
       <div class="dialog-actions">
         <button id="cancelProfile" class="button" type="button">Hủy</button>
         <button id="saveProfile" class="button primary" type="submit">Lưu hồ sơ</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="bulkGroupDialog" aria-labelledby="bulkGroupTitle" aria-describedby="bulkGroupSelection">
+    <form id="bulkGroupForm" class="dialog-form">
+      <div>
+        <h2 id="bulkGroupTitle">Đổi nhóm hồ sơ</h2>
+        <p id="bulkGroupSelection" class="field-help"></p>
+      </div>
+      <div class="field">
+        <label for="bulkGroupName">Nhóm mới</label>
+        <input id="bulkGroupName" maxlength="100" list="profileGroupChoices" autocomplete="off" autofocus
+          placeholder="Chưa phân nhóm" aria-describedby="bulkGroupHelp">
+        <p id="bulkGroupHelp" class="field-help">Để trống để bỏ nhóm của các hồ sơ đã chọn.</p>
+      </div>
+      <p id="bulkGroupFeedback" class="feedback" role="status" aria-live="polite"></p>
+      <div class="dialog-actions">
+        <button id="cancelBulkGroup" class="button" type="button">Hủy</button>
+        <button id="applyBulkGroup" class="button primary" type="submit">Đổi nhóm</button>
       </div>
     </form>
   </dialog>

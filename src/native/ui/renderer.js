@@ -5,6 +5,16 @@ const byId = id => document.getElementById(id);
 const browserNames = Object.freeze({ chrome: 'Google Chrome', edge: 'Microsoft Edge', firefox: 'Mozilla Firefox' });
 const dateFormatter = new Intl.DateTimeFormat('vi-VN', { dateStyle: 'medium' });
 const list = byId('profileList');
+const selectAllProfiles = byId('selectAllProfiles');
+const bulkToolbar = byId('bulkToolbar');
+const bulkGroupDialog = byId('bulkGroupDialog');
+const bulkGroupForm = byId('bulkGroupForm');
+const bulkGroupName = byId('bulkGroupName');
+const bulkGroupFeedback = byId('bulkGroupFeedback');
+const selectedProfiles = new Set();
+let selectableProfiles = new Set();
+let bulkApplying = new Set();
+let bulkGroupTargets = [];
 const search = byId('searchProfiles');
 const groupFilter = byId('groupFilter');
 const browserFilter = byId('browserFilter');
@@ -147,6 +157,25 @@ function renderGroupChoices(profiles) {
   }));
 }
 
+function syncBulkSelection() {
+  const applying = bulkApplying.size > 0;
+  const count = selectedProfiles.size;
+  selectAllProfiles.disabled = applying || !selectableProfiles.size;
+  selectAllProfiles.checked = count > 0 && count === selectableProfiles.size;
+  selectAllProfiles.indeterminate = count > 0 && count < selectableProfiles.size;
+  for (const input of list.querySelectorAll('input[data-select-profile]')) {
+    input.checked = selectedProfiles.has(input.dataset.selectProfile);
+    input.disabled = applying || !selectableProfiles.has(input.dataset.selectProfile);
+  }
+  bulkToolbar.hidden = count === 0;
+  const selectionCount = byId('selectionCount');
+  const label = 'Đã chọn ' + count + ' hồ sơ';
+  if (selectionCount.textContent !== label) selectionCount.textContent = label;
+  for (const id of ['bulkGroup','bulkTrash','clearSelection','applyBulkGroup','cancelBulkGroup']) byId(id).disabled = applying;
+  bulkGroupName.disabled = applying;
+  bulkGroupForm.setAttribute('aria-busy',String(applying));
+}
+
 function renderProfiles() {
   if (!snapshot) return;
   renderGroupChoices(snapshot.profiles);
@@ -168,15 +197,20 @@ function renderProfiles() {
   });
   const engines = new Map(snapshot.engines.map(engine => [engine.id, engine]));
   const view = JSON.stringify([profiles, snapshot.profiles.length, snapshot.active, snapshot.engines,
-    [...pending], term, profileFilter, group, browser, sort]);
+    [...pending], [...bulkApplying], term, profileFilter, group, browser, sort]);
   if (lastList === view) return;
   lastList = view;
+  selectableProfiles = new Set(profiles.filter(profile => !sessions.has(profile.id) && !pending.has(profile.id))
+    .map(profile => profile.id));
+  for (const id of selectedProfiles) {
+    if (!selectableProfiles.has(id)) selectedProfiles.delete(id);
+  }
 
   const previousFocus = document.activeElement?.dataset;
   let nextFocus;
   list.replaceChildren(...profiles.map(profile => {
     const session = sessions.get(profile.id);
-    const busy = pending.has(profile.id);
+    const busy = pending.has(profile.id) || bulkApplying.has(profile.id);
     const engine = engines.get(profile.nativeBrowser);
     const unavailable = !engine?.available;
     const row = text('li', '', 'profile-row');
@@ -201,7 +235,14 @@ function renderProfiles() {
       note.title = profile.notes;
       identityText.append(note);
     }
-    identity.append(browserMark(profile.nativeBrowser, engine?.icon), identityText);
+    const checkbox = document.createElement('input');
+    checkbox.type = 'checkbox';
+    checkbox.className = 'profile-selection';
+    checkbox.dataset.selectProfile = profile.id;
+    checkbox.setAttribute('aria-label', 'Chọn hồ sơ ' + profile.name);
+    checkbox.checked = selectedProfiles.has(profile.id);
+    checkbox.disabled = bulkApplying.size > 0 || !selectableProfiles.has(profile.id);
+    identity.append(checkbox,browserMark(profile.nativeBrowser, engine?.icon), identityText);
     row.append(identity);
     const [status, tone] = displayState(session);
     const stateLabel = !session && unavailable ? 'Chưa cài trình duyệt' : status;
@@ -227,12 +268,14 @@ function renderProfiles() {
     notice.setAttribute('role', 'status');
     renderProfileNotice(notice, profileNotices.get(profile.id));
     row.append(notice);
+    if (previousFocus?.selectProfile === profile.id && !checkbox.disabled) nextFocus = checkbox;
     if (previousFocus?.profileId === profile.id) {
       nextFocus = [run, edit, inspect, backup, trash].find(button => !button.disabled &&
         (button.dataset.action === previousFocus.action || (button === run && ['start', 'stop'].includes(previousFocus.action))));
     }
     return row;
   }));
+  syncBulkSelection();
   nextFocus?.focus();
   const total = snapshot.profiles.length;
   const resultCount = byId('profileCount');
@@ -684,6 +727,92 @@ byId('skipLink').addEventListener('click', event => {
   byId('workspace').focus();
 });
 search.addEventListener('input', renderProfiles);
+list.addEventListener('change', event => {
+  const id = event.target.dataset.selectProfile;
+  if (bulkApplying.size || !selectableProfiles.has(id)) return;
+  if (event.target.checked) selectedProfiles.add(id);
+  else selectedProfiles.delete(id);
+  syncBulkSelection();
+});
+selectAllProfiles.addEventListener('change', () => {
+  if (bulkApplying.size) return;
+  selectedProfiles.clear();
+  if (selectAllProfiles.checked) {
+    for (const id of selectableProfiles) selectedProfiles.add(id);
+  }
+  syncBulkSelection();
+});
+byId('clearSelection').addEventListener('click', () => {
+  selectedProfiles.clear();
+  syncBulkSelection();
+  selectAllProfiles.focus();
+});
+
+function bulkResultMessage(mode, result) {
+  const verb = mode === 'group' ? 'đổi nhóm cho' : 'chuyển vào thùng rác';
+  const details = [{reason:'busy', label:'đang mở hoặc đang xử lý'},
+    {reason:'missing', label:'không còn trong danh sách'}, {reason:'unchanged', label:'đã ở nhóm này'}];
+  const parts = ['Đã ' + verb + ' ' + result.changed.length + ' hồ sơ.'];
+  for (const {reason,label} of details) {
+    const count = result.skipped.filter(item => item.reason === reason).length;
+    if (count) parts.push('Bỏ qua ' + count + ' hồ sơ ' + label + '.');
+  }
+  return parts.join(' ');
+}
+
+async function applyBulk(mode, ids) {
+  if (bulkApplying.size || !ids.length) return;
+  const move = mode === 'group';
+  bulkApplying = new Set(ids);
+  renderProfiles();
+  const message = move ? bulkGroupFeedback : workspaceFeedback;
+  feedback(workspaceFeedback,'');
+  feedback(message,move ? 'Đang đổi nhóm…' : '');
+  let completed = false;
+  let canceled = false;
+  try {
+    const result = move ? await api.moveSelectedProfiles(ids,bulkGroupName.value.trim()) :
+      await api.trashSelectedProfiles(ids);
+    if (result.canceled) {
+      canceled = true;
+      return;
+    }
+    for (const id of result.changed) selectedProfiles.delete(id);
+    for (const item of result.skipped) {
+      if (item.reason === 'unchanged') selectedProfiles.delete(item.id);
+    }
+    completed = true;
+    if (move) bulkGroupDialog.close();
+    await refreshAfterAction();
+    feedback(workspaceFeedback,bulkResultMessage(mode,result),
+      result.changed.length === 0 && result.skipped.some(item => item.reason !== 'unchanged'));
+  } catch (error) {
+    feedback(message,errorMessage(error,'Không thể hoàn tất thao tác đã chọn.'),true);
+  } finally {
+    bulkApplying.clear();
+    renderProfiles();
+    if (completed && bulkToolbar.hidden) (selectAllProfiles.disabled ? groupFilter : selectAllProfiles).focus();
+    if (canceled && !bulkToolbar.hidden) byId('bulkTrash').focus();
+  }
+}
+
+byId('bulkGroup').addEventListener('click', () => {
+  if (bulkApplying.size || !selectedProfiles.size || bulkGroupDialog.open) return;
+  bulkGroupTargets = [...selectedProfiles];
+  byId('bulkGroupSelection').textContent = bulkGroupTargets.length + ' hồ sơ đã chọn.';
+  bulkGroupName.value = '';
+  feedback(bulkGroupFeedback,'');
+  bulkGroupDialog.showModal();
+});
+bulkGroupForm.addEventListener('submit', event => {
+  event.preventDefault();
+  void applyBulk('group',bulkGroupTargets);
+});
+bulkGroupDialog.addEventListener('cancel', event => {
+  if (bulkApplying.size) event.preventDefault();
+});
+byId('cancelBulkGroup').addEventListener('click', () => bulkGroupDialog.close());
+byId('bulkTrash').addEventListener('click', () => { void applyBulk('trash',[...selectedProfiles]); });
 for (const filter of [groupFilter,browserFilter,profileSort]) filter.addEventListener('change', renderProfiles);
 activityFilter.addEventListener('change', () => {
   activityLimit = activityPageSize;

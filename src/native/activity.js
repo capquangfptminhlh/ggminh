@@ -79,26 +79,31 @@ function createNativeActivity(storageDir, clock) {
   try { entries = loadActivity(root, file); }
   catch { available = false; }
 
+  function recordMany(action, profiles) {
+    if (!profiles.length) return;
+    try {
+      const at = new Date(clock()).toISOString();
+      const additions = profiles.slice(-LIMIT).reverse().map(profile => activityEntry({
+        action, at, profileId:profile.id, profileName:profile.name,
+      }));
+      entries = withProfileMutationLock(root, '__lhm_native_activity__', () => {
+        const next = [...additions, ...loadActivity(root, file)].slice(0, LIMIT);
+        replaceActivity(file, next);
+        return next;
+      }, {storeLock:true});
+      available = true;
+    } catch {
+      // An unavailable journal cannot turn a completed operation into a reported failure.
+      available = false;
+    }
+  }
+
   return {
     view() {
       return {activity:entries.map(entry => ({...entry})), activityAvailable:available};
     },
-    record(action, profile) {
-      try {
-        const entry = activityEntry({
-          action, at:new Date(clock()).toISOString(), profileId:profile.id, profileName:profile.name,
-        });
-        entries = withProfileMutationLock(root, '__lhm_native_activity__', () => {
-          const next = [entry, ...loadActivity(root, file)].slice(0, LIMIT);
-          replaceActivity(file, next);
-          return next;
-        }, {storeLock:true});
-        available = true;
-      } catch {
-        // An unavailable journal cannot turn a completed operation into a reported failure.
-        available = false;
-      }
-    },
+    record: (action, profile) => recordMany(action,[profile]),
+    recordMany,
   };
 }
 

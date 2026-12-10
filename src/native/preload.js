@@ -13,6 +13,8 @@ contextBridge.exposeInMainWorld('lhm', {
   startProfile: id => ipcRenderer.invoke('native:start-profile', id),
   stopProfile: id => ipcRenderer.invoke('native:stop-profile', id),
   trashProfile: id => ipcRenderer.invoke('native:trash-profile', id),
+  moveSelectedProfiles: (ids, group) => ipcRenderer.invoke('native:move-selected-profiles', ids, group),
+  trashSelectedProfiles: ids => ipcRenderer.invoke('native:trash-selected-profiles', ids),
   restoreProfile: id => ipcRenderer.invoke('native:restore-profile', id),
   activateLicense: token => ipcRenderer.invoke('native:activate-license', token),
   copyInstallationId: () => ipcRenderer.invoke('native:copy-installation-id')
