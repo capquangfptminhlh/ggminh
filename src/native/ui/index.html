@@ -13,6 +13,11 @@
   <header class="app-header">
     <div class="header-inner">
       <div class="brand"><span class="brand-mark" aria-hidden="true">LH</span><span>LHM Browser</span></div>
+      <nav class="rail-nav" aria-label="Điều hướng chính">
+        <a href="#profileHeading" class="rail-home">Hồ sơ</a>
+        <a href="#licenseHeading">Giấy phép</a>
+        <a href="#engineHeading">Trình duyệt</a>
+      </nav>
       <div class="header-status">
         <span id="edition" class="edition" hidden></span>
         <span id="connectionStatus" class="muted" role="status">Đang tải dữ liệu cục bộ…</span>
@@ -33,15 +38,23 @@
       <section class="panel profiles-panel" aria-labelledby="profileHeading">
         <div class="panel-header profile-header">
           <div>
-            <h2 id="profileHeading">Danh sách hồ sơ</h2>
-            <p id="profileCount" class="muted"></p>
+            <h2 id="profileHeading" tabindex="-1">Danh sách hồ sơ</h2>
+            <div class="profile-totals">
+              <span id="profileCount" class="count-chip"></span>
+              <span id="activeCount" class="count-chip active-count"></span>
+            </div>
           </div>
           <label class="search" for="searchProfiles">
             <span>Tìm theo tên hồ sơ</span>
-            <input id="searchProfiles" type="search" autocomplete="off">
+            <input id="searchProfiles" type="search" autocomplete="off" placeholder="Nhập tên hồ sơ">
           </label>
         </div>
         <p id="workspaceFeedback" class="feedback" role="status" aria-live="polite"></p>
+        <div class="profile-columns" aria-hidden="true">
+          <span>Tên và trình duyệt</span>
+          <span>Trạng thái</span>
+          <span>Thao tác</span>
+        </div>
         <ul id="profileList" class="profile-list" aria-labelledby="profileHeading"></ul>
         <p id="emptyProfiles" class="empty">Đang tải hồ sơ…</p>
 
@@ -52,10 +65,11 @@
         </details>
       </section>
 
-      <aside class="sidebar">
+      <aside class="sidebar" aria-labelledby="settingsHeading">
+        <h2 id="settingsHeading" class="settings-heading">Cài đặt</h2>
         <section class="panel license-panel" aria-labelledby="licenseHeading">
           <div class="panel-header">
-            <h2 id="licenseHeading">Giấy phép</h2>
+            <h2 id="licenseHeading" tabindex="-1">Giấy phép</h2>
             <p id="licenseState" class="license-state">Đang kiểm tra…</p>
           </div>
           <dl class="license-details">
@@ -80,7 +94,7 @@
 
         <section class="panel browser-panel" aria-labelledby="engineHeading">
           <div class="panel-header">
-            <h2 id="engineHeading">Trình duyệt trên máy</h2>
+            <h2 id="engineHeading" tabindex="-1">Trình duyệt trên máy</h2>
           </div>
           <ul id="engineStatus" class="engine-list" aria-labelledby="engineHeading"></ul>
         </section>
@@ -137,17 +151,26 @@
           aria-describedby="backupPasswordHelp" autofocus>
         <p id="backupPasswordHelp" class="field-help">Dùng 12–256 ký tự. Hãy giữ mật khẩu để mở lại bản sao lưu.</p>
       </div>
-      <div class="backup-actions">
-        <button id="createBackup" class="button primary" type="submit" disabled>Tạo bản sao lưu</button>
-      </div>
-      <div class="field backup-restore">
-        <label for="backupSelect">Bản sao lưu đã tạo</label>
-        <select id="backupSelect" aria-describedby="backupRestoreHelp" disabled></select>
-        <p id="backupRestoreHelp" class="field-help">Khôi phục thay dữ liệu trình duyệt hiện tại bằng bản đã chọn. Bạn có thể cần đăng nhập lại vào trang web.</p>
-        <div class="backup-actions">
-          <button id="restoreBackup" class="button" type="button" disabled>Khôi phục dữ liệu</button>
-          <button id="removeBackup" class="button danger" type="button" disabled>Xóa bản sao lưu</button>
-        </div>
+      <div class="backup-options">
+        <section class="backup-option" aria-labelledby="backupCreateHeading">
+          <h3 id="backupCreateHeading">Sao lưu</h3>
+          <p class="field-help">Lưu một bản dữ liệu hiện tại của hồ sơ này.</p>
+          <div class="backup-actions">
+            <button id="createBackup" class="button primary" type="submit" disabled>Tạo bản sao lưu</button>
+          </div>
+        </section>
+        <section class="backup-option" aria-labelledby="backupRestoreHeading">
+          <h3 id="backupRestoreHeading">Khôi phục</h3>
+          <div class="field">
+            <label for="backupSelect">Chọn bản đã lưu</label>
+            <select id="backupSelect" aria-describedby="backupRestoreHelp" disabled></select>
+          </div>
+          <p id="backupRestoreHelp" class="field-help">Thay dữ liệu hiện tại bằng bản đã chọn. Bạn có thể cần đăng nhập lại vào trang web.</p>
+          <div class="backup-actions">
+            <button id="restoreBackup" class="button" type="button" disabled>Khôi phục dữ liệu</button>
+            <button id="removeBackup" class="button danger" type="button" disabled>Xóa bản sao lưu</button>
+          </div>
+        </section>
       </div>
       <p id="backupFeedback" class="feedback" role="status" aria-live="polite"></p>
       <div class="dialog-actions">

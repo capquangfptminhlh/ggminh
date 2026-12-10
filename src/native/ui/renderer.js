@@ -109,9 +109,11 @@ function renderProfiles() {
     const busy = pending.has(profile.id);
     const unavailable = availability.get(profile.nativeBrowser) !== true;
     const row = text('li', '', 'profile-row');
-    const identity = document.createElement('div');
+    const identity = text('div', '', 'profile-identity');
+    const url = text('p', profile.startUrl, 'profile-url');
+    url.title = profile.startUrl;
     identity.append(text('p', profile.name, 'profile-name'),
-      text('p', browserNames[profile.nativeBrowser] + ' · ' + profile.startUrl, 'profile-meta'));
+      text('p', browserNames[profile.nativeBrowser], 'profile-meta'), url);
     row.append(identity);
     const [status, tone] = displayState(session);
     const state = text('span', !session && unavailable ? 'Chưa cài trình duyệt' : status, 'profile-state');
@@ -122,6 +124,7 @@ function renderProfiles() {
     const runLabel = session ? (session.waitingForDialog ? 'Thử đóng lại' : 'Đóng') : 'Mở';
     const run = makeButton(runLabel, runAction, profile, () => runProfileAction(profile, runAction),
       {disabled: busy || (!session && unavailable) || !!(session?.stopping && !session.waitingForDialog)});
+    run.classList.add('profile-run');
     const edit = makeButton('Sửa', 'edit', profile, () => openEditor(profile), {disabled: busy || !!session});
     const inspect = makeButton('Kiểm tra', 'inspect', profile, () => checkProfileStorage(profile));
     const backup = makeButton('Sao lưu', 'backup', profile, () => openBackups(profile), {disabled: busy || !!session});
@@ -145,6 +148,7 @@ function renderProfiles() {
   byId('profileCount').textContent = term
     ? profiles.length + ' / ' + snapshot.profiles.length + ' hồ sơ'
     : snapshot.profiles.length + ' hồ sơ';
+  byId('activeCount').textContent = snapshot.active.length + ' đang mở';
   const empty = byId('emptyProfiles');
   empty.hidden = profiles.length > 0;
   empty.textContent = term ? 'Không tìm thấy hồ sơ khớp.' : 'Chưa có hồ sơ. Chọn Tạo hồ sơ để bắt đầu.';
@@ -192,7 +196,9 @@ function renderLicense() {
   editionLabel.textContent = edition === 'qa' ? 'Bản kiểm thử' : 'Bản thương mại';
   editionLabel.hidden = false;
   const blockedReason = license.state === 'blocked' ? blockedReasons[license.reason] : null;
-  byId('licenseState').textContent = blockedReason || labels[license.state] || 'Chưa kích hoạt';
+  const licenseState = byId('licenseState');
+  licenseState.textContent = blockedReason || labels[license.state] || 'Chưa kích hoạt';
+  licenseState.dataset.attention = String(!['trial', 'active', 'licensed'].includes(license.state));
   byId('licensePlan').textContent = plans[license.plan] || license.plan || '—';
   byId('licenseExpires').textContent = formatDate(license.expiresAt);
   byId('licenseLimit').textContent = Number.isFinite(license.maxProfiles) ? String(license.maxProfiles) : '—';
