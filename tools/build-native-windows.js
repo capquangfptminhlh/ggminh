@@ -35,6 +35,8 @@ const NATIVE_FILES = [
   'src/native/ui/renderer.js',
   'src/native/ui/style.css',
   'src/native/ui/assets/profile-workspace.png',
+  'src/native/ui/assets/camoufox.png',
+  'src/native/ui/assets/camoufox-NOTICE.txt',
   'src/native/ui/fonts/BeVietnamPro-Regular.ttf',
   'src/native/ui/fonts/BeVietnamPro-Medium.ttf',
   'src/native/ui/fonts/BeVietnamPro-SemiBold.ttf',
