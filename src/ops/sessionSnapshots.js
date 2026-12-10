@@ -2,6 +2,7 @@
 const fs=require('fs'),path=require('path'),crypto=require('crypto');
 const {isolatedPaths,rejectSymlinks,assertProfileId}=require('../privacy/isolation');
 const {resolveEngineType}=require('../engine/EngineFactory');
+const {recoverProfileRestore,restoreProfileFiles}=require('./profileRestoreTransaction');
 const FORMAT='LHM-SESSION-1';
 const MAX_BYTES=32*1024*1024;
 const MAX_FILES=1200;
@@ -161,6 +162,7 @@ class SessionSnapshots{
    return this.store.withProfileMutation(profileId,()=>this.create(profileId,password));
   const info=this.source(profileId);
   validatePassword(password);
+  recoverProfileRestore(this.store.baseDir,profileId,info.engine);
   const folder=this.folder(profileId);
   if(this.list(profileId).length>=10)
    throw Error('Maximum ten snapshots per profile; delete an older one first');
@@ -222,41 +224,13 @@ class SessionSnapshots{
    return this.store.withProfileMutation(profileId,()=>this.restore(profileId,id,password,confirmation));
   if(confirmation!=='KHOI PHUC')throw Error('Type KHOI PHUC to confirm');
   const info=this.source(profileId),parsed=this.read(info,id,password);
-  const parent=path.dirname(info.directory);
-  fs.mkdirSync(parent,{recursive:true});
-  rejectSymlinks(this.store.baseDir,parent);
-  const token=crypto.randomBytes(6).toString('hex');
-  const staged=path.join(parent,'.lhm-stage-'+token);
-  const oldDir=path.join(parent,'.lhm-old-'+token);
-  let movedOld=false,movedNew=false;
-  try{
-   fs.mkdirSync(staged,{recursive:false});
+  restoreProfileFiles(this.store.baseDir,profileId,info.engine,staged=>{
    for(const entry of parsed.files){
     const target=safePath(staged,entry.path);
     fs.mkdirSync(path.dirname(target),{recursive:true});
     fs.writeFileSync(target,entry.buffer,{flag:'wx',mode:0o600});
    }
-   // Double-check lifecycle immediately before swapping directories.
-   this.source(profileId);
-   if(fs.existsSync(info.directory)){
-    fs.renameSync(info.directory,oldDir);movedOld=true;
-   }
-   fs.renameSync(staged,info.directory);movedNew=true;
-  }catch(error){
-   if(movedOld&&!movedNew){
-    try{fs.renameSync(oldDir,info.directory);}
-    catch(restoreError){
-     throw Error('Restore rollback failed; original data remains at '+oldDir+
-       ' ('+restoreError.message+')');
-    }
-   }
-   throw error;
-  }finally{
-   if(!movedNew){try{fs.rmSync(staged,{recursive:true,force:true});}catch(_){}}
-  }
-  // Old data is removed only after the new session is fully installed.
-  try{if(movedOld)fs.rmSync(oldDir,{recursive:true,force:true});}
-  catch(error){console.warn('[Snapshots] Old profile cleanup deferred:',error.message);}
+  },()=>this.source(profileId));
   return {restored:true,files:parsed.files.length,bytes:parsed.bytes};
  }
  remove(profileId,id,confirmation){

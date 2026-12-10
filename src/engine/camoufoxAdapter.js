@@ -8,6 +8,7 @@
 const path=require('path');
 const {spawn,execFile}=require('child_process');
 const {assertProfileId,ensureIsolatedDirectory}=require('../privacy/isolation');
+const {hasPendingProfileRestore}=require('../ops/profileRestoreTransaction');
 const {safeWebUrl}=require('./launchArgs');
 const {normalizedProxy,prepareCamoufoxProxy}=require('./camoufoxProxyPlan');
 const {identityEnvForProfile,assertIdentityMatchesProfile,hasIdentityCollision}=require('./camoufoxIdentity');
@@ -209,6 +210,8 @@ class CamoufoxAdapter{
   if(typeof executable!=='string'||!path.isAbsolute(executable)||
      path.basename(executable).toLowerCase()!=='camoufox.exe')
    throw Error('Camoufox verifier did not supply an approved absolute executable');
+  if(hasPendingProfileRestore(this.baseDir,id,'camoufox'))
+   throw Error('Khôi phục hồ sơ đang chờ hoàn tất. Hãy mở lại từ LHM.');
   ensureIsolatedDirectory(this.baseDir,profileDir);
   const args=nativeArgs(profileDir,target);
   let proxyPlan=null;

@@ -18,6 +18,7 @@ const { cdpAllowed } = require('../security/cdpPolicy');
 const {probeProxy,proxyTarget}=require('./proxyLaunchPreflight');
 const {acquireProfileLock,hasProfileLock}=require('./profileProcessLock');
 const {spawnJobSupervisor,isJobSupervisor}=require('./jobSupervisor');
+const {hasPendingProfileRestore,recoverProfileRestore}=require('../ops/profileRestoreTransaction');
 
 function startupUrls(profile,customUrl){
  return safeWebUrls(customUrl?[customUrl]:
@@ -215,6 +216,15 @@ class BrowserLauncher {
         if(currentDestination!==destination)throw Error('PROXY_UNAVAILABLE: Trang khởi động thay đổi trong lúc kiểm tra.');
       }
     }
+    if(resolveEngineType(profile,this.store.getSettings())==='camoufox'&&
+       hasPendingProfileRestore(this.baseDataDir,profile.id,'camoufox')){
+      this.store.withProfileMutation(profile.id,()=>{
+        this.store.assertCurrent?.();
+        if(this.uncertainProfiles.has(profile.id)||this.activeProcesses.has(profile.id))
+          throw Error('Hãy đóng hồ sơ trước khi hoàn tác khôi phục.');
+        recoverProfileRestore(this.baseDataDir,profile.id,'camoufox');
+      });
+    }
     return this.engineFactory.launchProfile(profile,{customUrl});
   }
 
@@ -236,6 +246,8 @@ class BrowserLauncher {
       const error=Error('STORE_CONFLICT: Hồ sơ đã thay đổi trong lúc mở.');
       error.code='STORE_CONFLICT';throw error;
     }
+    if(hasPendingProfileRestore(this.baseDataDir,profile.id,engine))
+      recoverProfileRestore(this.baseDataDir,profile.id,engine);
     // The CDP port is unauthenticated (any local process/user can read the
     // profile's cookies), so it opens only on the explicit automation opt-in.
     const port = engine === 'chromium' && cdpAllowed(this.store.getSettings()) ?

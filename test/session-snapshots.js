@@ -54,7 +54,7 @@ try{
  const rename=fs.renameSync;
  try{
   fs.renameSync=function(from,to){
-   if(from.includes('.lhm-stage-')&&to===target)throw Error('Simulated filesystem failure');
+   if(path.basename(from)==='staged'&&to===target)throw Error('Simulated filesystem failure');
    return rename.apply(fs,arguments);
   };
   assert.throws(()=>snapshots.restore(a.id,entry.id,pass,'KHOI PHUC'),/Simulated filesystem failure/);
