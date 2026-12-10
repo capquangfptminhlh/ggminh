@@ -703,3 +703,7 @@ dialog::backdrop { background: #181334b8; }
 @keyframes progress-spin {
   to { transform: rotate(360deg); }
 }
+
+@media (prefers-reduced-motion: reduce) {
+  dialog, dialog::backdrop { transition: none; }
+}
