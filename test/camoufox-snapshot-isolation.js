@@ -16,7 +16,30 @@ try{
  assert.equal(legacy.entries[0].engine,'camoufox');assert.equal(legacy.entries[0].storageInitialized,true);
  assert.equal(auditIsolation(root,[{id:'bad',name:'Bad',engine:'chromium',engine_type:'camoufox'}]).storageSeparate,false);
  const snapshots=new SessionSnapshots(store,{isBusy:()=>false}),source=snapshots.source(a.id);assert.equal(source.engine,'camoufox');assert.equal(source.directory,target);
- const password='synthetic-password-at-least-12';const snapshot=snapshots.create(a.id,password);assert.equal(snapshot.fileCount,2);assert.equal(snapshots.list(a.id)[0].engine,'camoufox');fs.writeFileSync(path.join(target,'cookies.sqlite'),'AFTER_SNAPSHOT');snapshots.restore(a.id,snapshot.id,password,'KHOI PHUC');
+ const password='synthetic-password-at-least-12';
+ const linkedFile=path.join(target,'shared-fixture.sqlite');
+ fs.linkSync(path.join(other,'cookies.sqlite'),linkedFile);
+ try {
+  assert.throws(()=>snapshots.create(a.id,password),/hard link/i);
+  assert.deepEqual(snapshots.list(a.id),[]);
+ } finally { fs.unlinkSync(linkedFile); }
+
+ const changedFile=path.join(target,'changing-fixture');
+ fs.writeFileSync(changedFile,'Synthetic file');
+ const lstat=fs.lstatSync;
+ let observed=false;
+ try {
+  fs.lstatSync=function(file,...args){
+   const result=lstat.call(fs,file,...args);
+   if(file===changedFile&&!observed){observed=true;fs.appendFileSync(changedFile,' during the scan');}
+   return result;
+  };
+  assert.throws(()=>snapshots.create(a.id,password),/changed during backup/i);
+ } finally { fs.lstatSync=lstat;fs.unlinkSync(changedFile); }
+ assert.equal(observed,true);
+ assert.deepEqual(snapshots.list(a.id),[]);
+
+ const snapshot=snapshots.create(a.id,password);assert.equal(snapshot.fileCount,2);assert.equal(snapshots.list(a.id)[0].engine,'camoufox');fs.writeFileSync(path.join(target,'cookies.sqlite'),'AFTER_SNAPSHOT');snapshots.restore(a.id,snapshot.id,password,'KHOI PHUC');
  assert.equal(fs.readFileSync(path.join(target,'cookies.sqlite'),'utf8'),'CAMOUFOX_A');assert.equal(fs.readFileSync(path.join(other,'cookies.sqlite'),'utf8'),'CAMOUFOX_B');assert.equal(fs.readFileSync(path.join(firefox,'cookies.sqlite'),'utf8'),'FIREFOX_DECOY');
  assert.equal(fs.readFileSync(path.join(target,'storage','startupCache','user-data'),'utf8'),'USER_DATA');
  for(const dir of [target,other,firefox]){fs.mkdirSync(path.join(dir,'cache2'));fs.writeFileSync(path.join(dir,'cache2','marker'),'cache')}

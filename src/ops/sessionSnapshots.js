@@ -30,6 +30,31 @@ function safePath(root,relative){
   throw Error('Snapshot path escapes profile');
  return full;
 }
+function checkSourceFile(actual,expected){
+ if(actual.nlink!==1)throw Error('Refusing snapshot: hard link in profile');
+ if(!actual.isFile()||actual.dev!==expected.dev||actual.ino!==expected.ino||
+    actual.size!==expected.size||actual.mtimeMs!==expected.mtimeMs||actual.ctimeMs!==expected.ctimeMs)
+  throw Error('Profile file changed during backup');
+}
+function readSourceFile(root,relative,expected){
+ if(expected.nlink!==1)throw Error('Refusing snapshot: hard link in profile');
+ const file=safePath(root,relative);
+ rejectSymlinks(root,file);
+ const fd=fs.openSync(file,fs.constants.O_RDONLY|(fs.constants.O_NOFOLLOW||0));
+ try{
+  checkSourceFile(fs.fstatSync(fd),expected);
+  // Keep allocation and reads within the file sizes counted by enumerate.
+  const data=Buffer.allocUnsafe(expected.size);
+  let offset=0;
+  while(offset<data.length){
+   const count=fs.readSync(fd,data,offset,data.length-offset,offset);
+   if(count===0)throw Error('Profile file changed during backup');
+   offset+=count;
+  }
+  checkSourceFile(fs.fstatSync(fd),expected);
+  return data;
+ }finally{fs.closeSync(fd);}
+}
 function enumerate(root){
  const files=[];let bytes=0;
  function walk(dir,segments){
@@ -45,8 +70,7 @@ function enumerate(root){
    if(files.length>=MAX_FILES||bytes>MAX_BYTES)
     throw Error('Profile snapshot is larger than 1200 files or 32 MB');
    const rel=next.join('/');
-   safePath(root,rel);
-   files.push({path:rel,data:fs.readFileSync(full).toString('base64')});
+   files.push({path:rel,data:readSourceFile(root,rel,st).toString('base64')});
   }
  }
  if(fs.existsSync(root)){
