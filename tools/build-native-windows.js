@@ -32,6 +32,11 @@ const NATIVE_FILES = [
   'src/native/ui/index.html',
   'src/native/ui/renderer.js',
   'src/native/ui/style.css',
+  'src/native/ui/fonts/BeVietnamPro-Regular.ttf',
+  'src/native/ui/fonts/BeVietnamPro-Medium.ttf',
+  'src/native/ui/fonts/BeVietnamPro-SemiBold.ttf',
+  'src/native/ui/fonts/BeVietnamPro-Bold.ttf',
+  'src/native/ui/fonts/OFL.txt',
 ];
 const UNPACKED_FILES = [
   'src/engine/jobSupervisorBridge.js',
