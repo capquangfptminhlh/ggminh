@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; base-uri 'none'; form-action 'none'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self'; base-uri 'none'; form-action 'none'">
   <title>LHM · Hồ sơ trình duyệt</title>
   <link rel="stylesheet" href="style.css">
   <script src="renderer.js" defer></script>
@@ -14,9 +14,9 @@
     <div class="header-inner">
       <div class="brand"><span class="brand-mark" aria-hidden="true">LH</span><span>LHM Browser</span></div>
       <nav class="rail-nav" aria-label="Điều hướng chính">
-        <a href="#profileHeading" class="rail-home">Hồ sơ</a>
-        <a href="#licenseHeading">Giấy phép</a>
-        <a href="#engineHeading">Trình duyệt</a>
+        <a href="#profileHeading" class="rail-home"><span class="rail-icon icon-profiles" aria-hidden="true"></span>Hồ sơ</a>
+        <a href="#licenseHeading"><span class="rail-icon icon-license" aria-hidden="true"></span>Giấy phép</a>
+        <a href="#engineHeading"><span class="rail-icon icon-engine" aria-hidden="true"></span>Trình duyệt</a>
       </nav>
       <div class="header-status">
         <span id="edition" class="edition" hidden></span>
@@ -26,28 +26,57 @@
   </header>
 
   <main class="workspace" id="workspace" tabindex="-1">
-    <div class="main-heading">
-      <div>
-        <h1>Hồ sơ trình duyệt</h1>
-        <p class="muted">Mỗi hồ sơ lưu phiên duyệt và dữ liệu trang web riêng trên máy này.</p>
-      </div>
-      <button id="newProfile" class="button primary" type="button" disabled>Tạo hồ sơ</button>
+    <div class="workspace-overview">
+      <header class="main-heading">
+        <div class="heading-copy">
+          <h1>Hồ sơ trình duyệt</h1>
+          <p>Quản lý phiên duyệt và dữ liệu riêng của từng hồ sơ trên máy này.</p>
+          <button id="newProfile" class="button primary" type="button" disabled>Tạo hồ sơ</button>
+        </div>
+        <img class="overview-illustration" src="assets/profile-workspace.png" alt="" aria-hidden="true" width="1536" height="1024">
+      </header>
+
+      <dl class="workspace-metrics" aria-label="Tổng quan hồ sơ trình duyệt">
+        <div class="metric metric-profiles">
+          <dt>Tổng hồ sơ</dt>
+          <dd id="totalProfileCount">—</dd>
+          <span class="metric-symbol" aria-hidden="true"></span>
+        </div>
+        <div class="metric metric-active">
+          <dt>Đang mở</dt>
+          <dd id="activeCount">—</dd>
+          <span class="metric-symbol" aria-hidden="true"></span>
+        </div>
+        <div class="metric metric-closed">
+          <dt>Đã đóng</dt>
+          <dd id="closedCount">—</dd>
+          <span class="metric-symbol" aria-hidden="true"></span>
+        </div>
+        <div class="metric metric-trash">
+          <dt>Thùng rác</dt>
+          <dd id="trashMetric">—</dd>
+          <span class="metric-symbol" aria-hidden="true"></span>
+        </div>
+      </dl>
     </div>
 
     <div class="workspace-grid">
       <section class="panel profiles-panel" aria-labelledby="profileHeading">
         <div class="panel-header profile-header">
-          <div>
-            <h2 id="profileHeading" tabindex="-1">Danh sách hồ sơ</h2>
-            <div class="profile-totals">
-              <span id="profileCount" class="count-chip"></span>
-              <span id="activeCount" class="count-chip active-count"></span>
-            </div>
-          </div>
+          <h2 id="profileHeading" tabindex="-1">Danh sách hồ sơ</h2>
           <label class="search" for="searchProfiles">
-            <span>Tìm theo tên hồ sơ</span>
-            <input id="searchProfiles" type="search" autocomplete="off" placeholder="Nhập tên hồ sơ">
+            <span class="visually-hidden">Tìm theo tên hồ sơ</span>
+            <input id="searchProfiles" type="search" autocomplete="off" placeholder="Tìm theo tên hồ sơ">
           </label>
+        </div>
+        <div class="profile-toolbar">
+          <div class="profile-filters" role="group" aria-label="Lọc theo trạng thái">
+            <button type="button" data-profile-filter="all" aria-pressed="true">Tất cả</button>
+            <button type="button" data-profile-filter="active" aria-pressed="false">Đang mở</button>
+            <button type="button" data-profile-filter="closed" aria-pressed="false">Đã đóng</button>
+          </div>
+          <button id="viewTrash" class="toolbar-trash" type="button" aria-controls="trashDetails" aria-expanded="false">Thùng rác</button>
+          <p id="profileCount" class="result-count muted" role="status" hidden></p>
         </div>
         <p id="workspaceFeedback" class="feedback" role="status" aria-live="polite"></p>
         <div class="profile-columns" aria-hidden="true">
@@ -58,7 +87,7 @@
         <ul id="profileList" class="profile-list" aria-labelledby="profileHeading"></ul>
         <p id="emptyProfiles" class="empty">Đang tải hồ sơ…</p>
 
-        <details class="trash">
+        <details id="trashDetails" class="trash">
           <summary>Thùng rác <span id="trashCount" class="muted"></span></summary>
           <p id="emptyTrash" class="muted">Thùng rác trống.</p>
           <ul id="trashList" class="profile-list trash-list" aria-label="Hồ sơ trong thùng rác"></ul>
@@ -94,7 +123,10 @@
 
         <section class="panel browser-panel" aria-labelledby="engineHeading">
           <div class="panel-header">
-            <h2 id="engineHeading" tabindex="-1">Trình duyệt trên máy</h2>
+            <div class="browser-panel-heading">
+              <h2 id="engineHeading" tabindex="-1">Trình duyệt trên máy</h2>
+              <span id="browserCount" class="browser-count" aria-label="Số trình duyệt có sẵn">—</span>
+            </div>
           </div>
           <ul id="engineStatus" class="engine-list" aria-labelledby="engineHeading"></ul>
         </section>

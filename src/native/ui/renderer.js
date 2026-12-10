@@ -27,6 +27,7 @@ const profileNotices = new Map();
 let snapshot = null;
 let snapshotRequest = null;
 let lastList = '';
+let profileFilter = 'all';
 let lastTrash = '';
 let editing = null;
 let activating = false;
@@ -95,10 +96,13 @@ function displayState(session) {
 function renderProfiles() {
   if (!snapshot) return;
   const term = search.value.trim().toLocaleLowerCase('vi');
-  const profiles = snapshot.profiles.filter(profile => profile.name.toLocaleLowerCase('vi').includes(term));
   const sessions = new Map(snapshot.active.map(session => [session.profileId, session]));
+  const profiles = snapshot.profiles.filter(profile =>
+    profile.name.toLocaleLowerCase('vi').includes(term) &&
+    (profileFilter === 'all' || sessions.has(profile.id) === (profileFilter === 'active'))
+  );
   const availability = new Map(snapshot.engines.map(engine => [engine.id, engine.available]));
-  const view = JSON.stringify([profiles, snapshot.active, snapshot.engines, [...pending], term]);
+  const view = JSON.stringify([profiles, snapshot.profiles.length, snapshot.active, snapshot.engines, [...pending], term, profileFilter]);
   if (lastList === view) return;
   lastList = view;
 
@@ -112,8 +116,12 @@ function renderProfiles() {
     const identity = text('div', '', 'profile-identity');
     const url = text('p', profile.startUrl, 'profile-url');
     url.title = profile.startUrl;
-    identity.append(text('p', profile.name, 'profile-name'),
+    const identityText = text('div', '', 'profile-identity-text');
+    const name = text('p', profile.name, 'profile-name');
+    name.title = profile.name;
+    identityText.append(name,
       text('p', browserNames[profile.nativeBrowser], 'profile-meta'), url);
+    identity.append(browserMark(profile.nativeBrowser), identityText);
     row.append(identity);
     const [status, tone] = displayState(session);
     const state = text('span', !session && unavailable ? 'Chưa cài trình duyệt' : status, 'profile-state');
@@ -145,13 +153,23 @@ function renderProfiles() {
     return row;
   }));
   nextFocus?.focus();
-  byId('profileCount').textContent = term
-    ? profiles.length + ' / ' + snapshot.profiles.length + ' hồ sơ'
-    : snapshot.profiles.length + ' hồ sơ';
-  byId('activeCount').textContent = snapshot.active.length + ' đang mở';
+  const total = snapshot.profiles.length;
+  const resultCount = byId('profileCount');
+  const isFiltered = Boolean(term) || profileFilter !== 'all';
+  resultCount.textContent = isFiltered ? profiles.length + ' / ' + total + ' hồ sơ' : total + ' hồ sơ';
+  resultCount.hidden = !isFiltered;
+  byId('totalProfileCount').textContent = total;
+  const openCount = snapshot.profiles.filter(profile => sessions.has(profile.id)).length;
+  byId('activeCount').textContent = openCount;
+  byId('closedCount').textContent = total - openCount;
   const empty = byId('emptyProfiles');
+  const emptyMessages = {
+    all: 'Chưa có hồ sơ. Chọn Tạo hồ sơ để bắt đầu.',
+    active: 'Không có hồ sơ đang mở.',
+    closed: 'Không có hồ sơ đã đóng.',
+  };
   empty.hidden = profiles.length > 0;
-  empty.textContent = term ? 'Không tìm thấy hồ sơ khớp.' : 'Chưa có hồ sơ. Chọn Tạo hồ sơ để bắt đầu.';
+  empty.textContent = term ? 'Không tìm thấy hồ sơ khớp.' : emptyMessages[profileFilter];
 }
 
 function renderTrash() {
@@ -160,6 +178,7 @@ function renderTrash() {
   if (view === lastTrash) return;
   lastTrash = view;
   byId('trashCount').textContent = trash.length ? '(' + trash.length + ')' : '';
+  byId('trashMetric').textContent = trash.length;
   byId('emptyTrash').hidden = trash.length > 0;
   byId('trashList').replaceChildren(...trash.map(profile => {
     const row = text('li', '', 'profile-row');
@@ -208,14 +227,25 @@ function renderLicense() {
   byId('activateLicense').disabled = activating;
 }
 
+function browserMark(id) {
+  const mark = text('span', '', 'browser-mark');
+  mark.dataset.browser = id;
+  mark.setAttribute('aria-hidden', 'true');
+  return mark;
+}
+
 function renderEngines() {
-  const available = new Set(snapshot.engines.filter(engine => engine.available).map(engine => engine.id));
+  const available = new Set(snapshot.engines.filter(engine => engine.available && Object.hasOwn(browserNames, engine.id))
+    .map(engine => engine.id));
+  byId('browserCount').textContent = available.size + ' / ' + Object.keys(browserNames).length;
   byId('engineStatus').replaceChildren(...Object.entries(browserNames).map(([id, name]) => {
     const engine = document.createElement('li');
     const installed = available.has(id);
     const status = text('span', installed ? 'Có sẵn' : 'Chưa cài', 'engine-availability');
     status.dataset.ready = String(installed);
-    engine.append(text('span', name), status);
+    const label = text('span', '', 'engine-label');
+    label.append(browserMark(id), text('span', name));
+    engine.append(label, status);
     return engine;
   }));
 }
@@ -508,6 +538,21 @@ byId('skipLink').addEventListener('click', event => {
   byId('workspace').focus();
 });
 search.addEventListener('input', renderProfiles);
+const trashDetails = byId('trashDetails');
+const viewTrash = byId('viewTrash');
+viewTrash.addEventListener('click', () => {
+  trashDetails.open = !trashDetails.open;
+  if (trashDetails.open) trashDetails.querySelector('summary').focus();
+});
+trashDetails.addEventListener('toggle', () => viewTrash.setAttribute('aria-expanded', String(trashDetails.open)));
+const profileFilterButtons = [...document.querySelectorAll('[data-profile-filter]')];
+for (const button of profileFilterButtons) {
+  button.addEventListener('click', () => {
+    profileFilter = button.dataset.profileFilter;
+    for (const filter of profileFilterButtons) filter.setAttribute('aria-pressed', String(filter === button));
+    renderProfiles();
+  });
+}
 
 byId('copyInstallationId').addEventListener('click', async () => {
   try {
