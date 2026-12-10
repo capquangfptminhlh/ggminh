@@ -37,7 +37,14 @@ if (!app.requestSingleInstanceLock()) {
 }
 
 async function start() {
-  const service = createNativeService({storageDir:path.join(app.getPath('userData'),'storage'),edition});
+  const service = createNativeService({
+    storageDir:path.join(app.getPath('userData'),'storage'),
+    edition,
+    readBrowserIcon:async executable => {
+      const image = await app.getFileIcon(executable,{size:'normal'});
+      return image.isEmpty() ? null : image.toPNG();
+    }
+  });
   window = new BrowserWindow({width:1120,height:760,minWidth:620,minHeight:520,autoHideMenuBar:true,
     backgroundColor:'#f5f7fb', title:edition.productName,
     webPreferences:{contextIsolation:true,nodeIntegration:false,sandbox:true,preload:path.join(__dirname,'preload.js')}});
@@ -68,7 +75,7 @@ async function start() {
     }
   }
   const handlers = {
-    snapshot:service.snapshot,
+    snapshot:service.snapshotWithIcons,
     'inspect-profile':service.inspectProfile,
     'list-profile-backups':service.listProfileBackups,
     'create-profile-backup':service.createProfileBackup,

@@ -101,7 +101,7 @@ function renderProfiles() {
     profile.name.toLocaleLowerCase('vi').includes(term) &&
     (profileFilter === 'all' || sessions.has(profile.id) === (profileFilter === 'active'))
   );
-  const availability = new Map(snapshot.engines.map(engine => [engine.id, engine.available]));
+  const engines = new Map(snapshot.engines.map(engine => [engine.id, engine]));
   const view = JSON.stringify([profiles, snapshot.profiles.length, snapshot.active, snapshot.engines, [...pending], term, profileFilter]);
   if (lastList === view) return;
   lastList = view;
@@ -111,7 +111,8 @@ function renderProfiles() {
   list.replaceChildren(...profiles.map(profile => {
     const session = sessions.get(profile.id);
     const busy = pending.has(profile.id);
-    const unavailable = availability.get(profile.nativeBrowser) !== true;
+    const engine = engines.get(profile.nativeBrowser);
+    const unavailable = !engine?.available;
     const row = text('li', '', 'profile-row');
     const identity = text('div', '', 'profile-identity');
     const url = text('p', profile.startUrl, 'profile-url');
@@ -121,7 +122,7 @@ function renderProfiles() {
     name.title = profile.name;
     identityText.append(name,
       text('p', browserNames[profile.nativeBrowser], 'profile-meta'), url);
-    identity.append(browserMark(profile.nativeBrowser), identityText);
+    identity.append(browserMark(profile.nativeBrowser, engine?.icon), identityText);
     row.append(identity);
     const [status, tone] = displayState(session);
     const state = text('span', !session && unavailable ? 'Chưa cài trình duyệt' : status, 'profile-state');
@@ -227,24 +228,37 @@ function renderLicense() {
   byId('activateLicense').disabled = activating;
 }
 
-function browserMark(id) {
+function browserMark(id, icon) {
   const mark = text('span', '', 'browser-mark');
   mark.dataset.browser = id;
   mark.setAttribute('aria-hidden', 'true');
+  if (icon) {
+    const image = document.createElement('img');
+    image.alt = '';
+    image.addEventListener('error', () => {
+      image.remove();
+      mark.classList.remove('has-icon');
+    }, {once:true});
+    mark.classList.add('has-icon');
+    image.src = icon;
+    mark.append(image);
+  }
   return mark;
 }
 
 function renderEngines() {
-  const available = new Set(snapshot.engines.filter(engine => engine.available && Object.hasOwn(browserNames, engine.id))
-    .map(engine => engine.id));
-  byId('browserCount').textContent = available.size + ' / ' + Object.keys(browserNames).length;
+  const engines = new Map(snapshot.engines.map(engine => [engine.id, engine]));
+  const ids = Object.keys(browserNames);
+  const count = ids.filter(id => engines.get(id)?.available).length;
+  byId('browserCount').textContent = count + ' / ' + ids.length;
   byId('engineStatus').replaceChildren(...Object.entries(browserNames).map(([id, name]) => {
     const engine = document.createElement('li');
-    const installed = available.has(id);
+    const details = engines.get(id);
+    const installed = details?.available === true;
     const status = text('span', installed ? 'Có sẵn' : 'Chưa cài', 'engine-availability');
     status.dataset.ready = String(installed);
     const label = text('span', '', 'engine-label');
-    label.append(browserMark(id), text('span', name));
+    label.append(browserMark(id, details?.icon), text('span', name));
     engine.append(label, status);
     return engine;
   }));

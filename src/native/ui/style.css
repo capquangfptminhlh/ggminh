@@ -378,8 +378,8 @@ input[readonly], select:disabled { background: var(--canvas); color: var(--muted
   display: grid;
   place-items: center;
   flex: none;
-  width: 41px;
-  height: 41px;
+  width: 46px;
+  height: 46px;
   border: 1px solid #4d489718;
   border-radius: 11px;
   background: var(--tile);
@@ -388,6 +388,8 @@ input[readonly], select:disabled { background: var(--canvas); color: var(--muted
 .browser-mark[data-browser="chrome"] { --tile: #e8f0ff; --mark: #3063c2; }
 .browser-mark[data-browser="edge"] { --tile: #e4f5f2; --mark: #1d7c83; }
 .browser-mark[data-browser="firefox"] { --tile: #fff0e8; --mark: #a54424; }
+.browser-mark img { display: block; width: 76%; height: 76%; object-fit: contain; }
+.browser-mark.has-icon::before { display: none; }
 .browser-mark::before {
   width: 18px;
   height: 18px;
@@ -450,7 +452,7 @@ input[readonly], select:disabled { background: var(--canvas); color: var(--muted
 .row-actions .profile-run:hover:not(:disabled) { background: linear-gradient(135deg, #6242cb, #422ba6); color: #fff; }
 .row-actions .button[data-action="trash"] { border-color: #e6c2cd; background: #fff9fb; }
 .row-actions .button[data-action="trash"]:hover:not(:disabled) { border-color: var(--danger); background: var(--danger-soft); }
-.profile-row > .profile-feedback { grid-column: 1 / -1; margin-block: 0; padding-left: 51px; font-size: .81rem; }
+.profile-row > .profile-feedback { grid-column: 1 / -1; margin-block: 0; padding-left: 56px; font-size: .81rem; }
 .profile-columns {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;

@@ -44,6 +44,38 @@ async function run() {
   assert.equal(initial.license.maxProfiles,10);
   assert.deepEqual(initial.engines.map(engine => engine.id),['chrome','edge','firefox']);
 
+  const requests = [];
+  const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aHYQAAAAASUVORK5CYII=', 'base64');
+  let chromeBinary = path.join(root,'chrome.exe');
+  const edgeBinary = path.join(root,'msedge.exe');
+  const withIcons = createNativeService({
+    ...options,
+    launcherFactory: (store, launcherOptions) => ({
+      ...launcherFactory(store,launcherOptions),
+      findNativeBrowserBinary(id) {
+        if (id === 'chrome') return chromeBinary;
+        if (id === 'edge') return edgeBinary;
+        throw Error('Synthetic Firefox unavailable');
+      }
+    }),
+    async readBrowserIcon(executable) {
+      requests.push(executable);
+      if (executable === edgeBinary) throw Error('Synthetic icon failure');
+      return png;
+    }
+  });
+  const [iconState, duplicate] = await Promise.all([withIcons.snapshotWithIcons(), withIcons.snapshotWithIcons()]);
+  const expectedIcon = 'data:image/png;base64,' + png.toString('base64');
+  assert.deepEqual(iconState.engines,[{id:'chrome',available:true,icon:expectedIcon},
+    {id:'edge',available:true},{id:'firefox',available:false}]);
+  assert.deepEqual(duplicate.engines,iconState.engines);
+  assert.equal(requests.filter(request => request === chromeBinary).length,1);
+  assert.equal(requests.length,2);
+  assert(!JSON.stringify(iconState.engines).includes('.exe'));
+  chromeBinary = path.join(root,'updated','chrome.exe');
+  assert.equal((await withIcons.snapshotWithIcons()).engines[0].icon,expectedIcon);
+  assert(requests.includes(chromeBinary),'Changing the discovered executable must invalidate the icon cache');
+
   const input = {name:'Fixture', startUrl:'http://127.0.0.1:8123/', nativeBrowser:'firefox', blockSitePermissions:true};
   assert.throws(() => service.saveProfile({...input, fingerprint:{mode:'custom'}}), /hồ sơ/i);
   assert.throws(() => service.saveProfile({...input, nativeBrowser:'camoufox'}), /trình duyệt/i);

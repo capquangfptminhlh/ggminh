@@ -85,7 +85,7 @@ function profileView(profile) {
     ...(typeof blockSitePermissions === 'boolean' ? {blockSitePermissions} : {})};
 }
 
-function createNativeService({storageDir, edition, clock = Date.now,
+function createNativeService({storageDir, edition, clock = Date.now, readBrowserIcon,
   launcherFactory = (store, options) => new BrowserLauncher(store, options)} = {}) {
   const publicKey = validateEdition(edition);
   const manager = new LicenseManager(storageDir, {publicKey,clock});
@@ -97,6 +97,7 @@ function createNativeService({storageDir, edition, clock = Date.now,
   launcher.licensePolicy = policy;
   const backups = new NativeProfileBackups(store, launcher, manager.installationId);
   const failedStarts = new Map();
+  const icons = new Map();
 
   function licenseView() {
     const status = policy.status();
@@ -138,6 +139,33 @@ function createNativeService({storageDir, edition, clock = Date.now,
       checkedAt:new Date(clock()).toISOString(), checks};
   }
 
+  function detectNativeBrowsers() {
+    return browsers.map(id => {
+      let executable;
+      try { executable = launcher.findNativeBrowserBinary(id); } catch {}
+      if (!executable) icons.delete(id);
+      return {id,executable};
+    });
+  }
+
+  function snapshotView(engines) {
+    return {edition:edition.mode, profiles:store.getProfiles().map(profileView),
+      trash:recoverableProfiles(clock()).map(profile => ({...profileView(profile), expiresAt:profile.expiresAt})),
+      active:launcher.listActive().map(({profileId,stopping,slowClosing,waitingForDialog}) =>
+        ({profileId,stopping,slowClosing,waitingForDialog})),
+      engines, license:licenseView()};
+  }
+
+  function getIcon(id, executable) {
+    const cached = icons.get(id);
+    if (cached?.executable === executable) return cached.icon;
+    const icon = Promise.resolve().then(() => readBrowserIcon(executable))
+      .then(png => Buffer.isBuffer(png) && png.length > 0 && png.length <= 32768
+        ? 'data:image/png;base64,' + png.toString('base64') : null, () => null);
+    icons.set(id,{executable,icon});
+    return icon;
+  }
+
   return {
     inspectProfile,
     listProfileBackups: id => backups.list(id),
@@ -145,15 +173,16 @@ function createNativeService({storageDir, edition, clock = Date.now,
     restoreProfileBackup: (id, backupId, password) => backups.restore(id, backupId, password),
     removeProfileBackup: (id, backupId) => backups.remove(id, backupId),
     snapshot() {
-      return {edition:edition.mode, profiles:store.getProfiles().map(profileView),
-        trash:recoverableProfiles(clock()).map(profile => ({...profileView(profile), expiresAt:profile.expiresAt})),
-        active:launcher.listActive().map(({profileId,stopping,slowClosing,waitingForDialog}) =>
-          ({profileId,stopping,slowClosing,waitingForDialog})),
-        engines:browsers.map(id => {
-          try { return {id,available:!!launcher.findNativeBrowserBinary(id)}; }
-          catch { return {id,available:false}; }
-        }),
-        license:licenseView()};
+      return snapshotView(detectNativeBrowsers().map(({id,executable}) => ({id,available:!!executable})));
+    },
+    async snapshotWithIcons() {
+      const engines = await Promise.all(detectNativeBrowsers().map(async ({id,executable}) => {
+        const engine = {id,available:!!executable};
+        if (!executable || !readBrowserIcon) return engine;
+        const icon = await getIcon(id,executable);
+        return icon ? {...engine,icon} : engine;
+      }));
+      return snapshotView(engines);
     },
     saveProfile(input) {
       if (!input || typeof input !== 'object' || Array.isArray(input) ||
