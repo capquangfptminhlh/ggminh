@@ -18,6 +18,8 @@ fs.mkdirSync(userData, {recursive:true});
 app.setPath('userData', userData);
 const rendererFile = path.join(__dirname,'ui','index.html');
 const rendererUrl = pathToFileURL(rendererFile).href;
+const rendererLocations = new Set(['', '#profileHeading', '#licenseHeading', '#engineHeading']
+  .map(fragment => rendererUrl + fragment));
 let window;
 
 if (!app.requestSingleInstanceLock()) {
@@ -100,7 +102,7 @@ async function start() {
   for (const [name,handle] of Object.entries(handlers)) {
     ipcMain.handle('native:'+name, (event,...args) => {
       if (event.sender !== window.webContents || event.senderFrame !== window.webContents.mainFrame ||
-          event.senderFrame.url !== rendererUrl) throw Error('Yêu cầu không đến từ cửa sổ LHM.');
+          !rendererLocations.has(event.senderFrame.url)) throw Error('Yêu cầu không đến từ cửa sổ LHM.');
       return handle(...args);
     });
   }

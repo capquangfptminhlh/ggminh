@@ -114,6 +114,7 @@ function renderProfiles() {
     const engine = engines.get(profile.nativeBrowser);
     const unavailable = !engine?.available;
     const row = text('li', '', 'profile-row');
+    if (busy) row.setAttribute('aria-busy', 'true');
     const identity = text('div', '', 'profile-identity');
     const url = text('p', profile.startUrl, 'profile-url');
     url.title = profile.startUrl;
@@ -125,7 +126,8 @@ function renderProfiles() {
     identity.append(browserMark(profile.nativeBrowser, engine?.icon), identityText);
     row.append(identity);
     const [status, tone] = displayState(session);
-    const state = text('span', !session && unavailable ? 'Chưa cài trình duyệt' : status, 'profile-state');
+    const stateLabel = !session && unavailable ? 'Chưa cài trình duyệt' : status;
+    const state = text('span', busy ? 'Đang xử lý' : stateLabel, 'profile-state');
     state.dataset.tone = tone;
     row.append(state);
     const controls = text('div', '', 'row-actions');
@@ -349,6 +351,7 @@ function renderBackupControls() {
   const {id, busy, loading, backups} = backupContext;
   const closed = isClosedProfile(id);
   const disabled = !closed || busy || loading;
+  byId('backupForm').setAttribute('aria-busy', String(busy || loading));
   byId('backupUnavailable').hidden = closed;
   byId('createBackup').disabled = disabled;
   backupPassword.disabled = !closed || busy;
@@ -525,6 +528,7 @@ byId('profileForm').addEventListener('submit', async event => {
   }
 
   saving = true;
+  byId('profileForm').setAttribute('aria-busy', 'true');
   byId('saveProfile').disabled = true;
   byId('cancelProfile').disabled = true;
   feedback(profileFeedback, 'Đang lưu hồ sơ…');
@@ -537,6 +541,7 @@ byId('profileForm').addEventListener('submit', async event => {
     feedback(profileFeedback, errorMessage(error, 'Không thể lưu hồ sơ.'), true);
   } finally {
     saving = false;
+    byId('profileForm').removeAttribute('aria-busy');
     byId('saveProfile').disabled = false;
     byId('cancelProfile').disabled = false;
   }
@@ -559,12 +564,40 @@ viewTrash.addEventListener('click', () => {
   if (trashDetails.open) trashDetails.querySelector('summary').focus();
 });
 trashDetails.addEventListener('toggle', () => viewTrash.setAttribute('aria-expanded', String(trashDetails.open)));
+const railLinks = [...document.querySelectorAll('.rail-nav a')];
+function renderRailLocation() {
+  const current = railLinks.find(link => link.hash === window.location.hash) || railLinks[0];
+  for (const link of railLinks) {
+    if (link === current) link.setAttribute('aria-current', 'location');
+    else link.removeAttribute('aria-current');
+  }
+}
+window.addEventListener('hashchange', renderRailLocation);
+renderRailLocation();
+
+const motionPreference = window.matchMedia('(prefers-reduced-motion: reduce)');
+let profileListMotion;
+motionPreference.addEventListener('change', () => {
+  if (motionPreference.matches) profileListMotion?.cancel();
+});
 const profileFilterButtons = [...document.querySelectorAll('[data-profile-filter]')];
 for (const button of profileFilterButtons) {
   button.addEventListener('click', () => {
-    profileFilter = button.dataset.profileFilter;
+    const next = button.dataset.profileFilter;
+    if (next === profileFilter) return;
+    profileFilter = next;
     for (const filter of profileFilterButtons) filter.setAttribute('aria-pressed', String(filter === button));
     renderProfiles();
+
+    profileListMotion?.cancel();
+    if (!motionPreference.matches && snapshot) {
+      const results = list.childElementCount ? list : byId('emptyProfiles');
+      profileListMotion = results.animate(
+        [{opacity: .45, transform:'translateY(7px)'}, {opacity: 1, transform:'none'}],
+        {duration:210, easing:'cubic-bezier(.2,.7,.25,1)'}
+      );
+      profileListMotion.id = 'profile-list-change';
+    }
   });
 }
 
@@ -581,6 +614,7 @@ byId('licenseForm').addEventListener('submit', async event => {
   event.preventDefault();
   if (activating || !licenseToken.value.trim()) return;
   activating = true;
+  byId('licenseForm').setAttribute('aria-busy', 'true');
   byId('activateLicense').disabled = true;
   feedback(licenseFeedback, 'Đang kiểm tra mã kích hoạt…');
   try {
@@ -592,6 +626,7 @@ byId('licenseForm').addEventListener('submit', async event => {
     feedback(licenseFeedback, errorMessage(error, 'Không thể kích hoạt giấy phép.'), true);
   } finally {
     activating = false;
+    byId('licenseForm').removeAttribute('aria-busy');
     byId('activateLicense').disabled = false;
   }
 });

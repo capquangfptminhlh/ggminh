@@ -115,6 +115,8 @@ p, dd, li { overflow-wrap: anywhere; }
 }
 .rail-nav { display: grid; gap: 6px; }
 .rail-nav a {
+  position: relative;
+  isolation: isolate;
   display: flex;
   align-items: center;
   gap: 11px;
@@ -128,12 +130,19 @@ p, dd, li { overflow-wrap: anywhere; }
   text-decoration: none;
 }
 .rail-nav a:hover, .rail-nav a:focus-visible { border-color: #6a61ab; background: #302b5e; color: var(--paper); }
-.rail-nav .rail-home {
-  border-color: #8f74e9;
+.rail-nav a::before {
+  position: absolute;
+  z-index: -1;
+  inset: -1px;
+  border: 1px solid #8f74e9;
+  border-radius: inherit;
   background: linear-gradient(105deg, #6346cb, #483692);
   box-shadow: 0 4px 12px #14102e60;
-  color: var(--paper);
+  opacity: 0;
+  content: "";
 }
+.rail-nav a[aria-current="location"] { color: var(--paper); }
+.rail-nav a[aria-current="location"]::before { opacity: 1; }
 .rail-nav a:focus-visible { outline-color: #d8cbff; }
 .rail-icon { position: relative; display: grid; width: 20px; height: 20px; flex: none; place-items: center; color: currentColor; }
 .rail-icon::before, .rail-icon::after { content: ""; }
@@ -590,4 +599,107 @@ dialog::backdrop { background: #181334b8; }
   #backupDialog .dialog-form { --dialog-padding: 16px; gap: 9px; }
   #backupDialog .backup-option { gap: 6px; padding: 10px; }
   #backupDialog .backup-actions .button { padding-inline: 8px; font-size: .9rem; }
+}
+
+/* Motion follows the system setting and runs on interactions rather than the snapshot timer. */
+@media (prefers-reduced-motion: no-preference) {
+  :root {
+    --motion-ease: cubic-bezier(.2, .7, .25, 1);
+    --motion-fast: 150ms;
+    --motion-standard: 210ms;
+  }
+
+  .workspace-overview { animation: workspace-enter 320ms var(--motion-ease) both; }
+  .overview-illustration { animation: artwork-enter 390ms var(--motion-ease) 55ms both; }
+  .metric,
+  .profiles-panel,
+  .sidebar { animation: workspace-enter 270ms var(--motion-ease) var(--entry-delay, 0ms) both; }
+  .metric:nth-child(1) { --entry-delay: 55ms; }
+  .metric:nth-child(2) { --entry-delay: 82ms; }
+  .metric:nth-child(3) { --entry-delay: 109ms; }
+  .metric:nth-child(4) { --entry-delay: 136ms; }
+  .profiles-panel { --entry-delay: 96ms; }
+  .sidebar { --entry-delay: 130ms; }
+
+  .rail-nav a::before { transition: opacity var(--motion-fast) var(--motion-ease); }
+  .button,
+  .profile-filters button,
+  .toolbar-trash,
+  .rail-nav a {
+    transition: transform var(--motion-fast) var(--motion-ease);
+  }
+  .button:hover:not(:disabled),
+  .profile-filters button:hover,
+  .toolbar-trash:hover { transform: translateY(-1px); }
+  .rail-nav a:hover { transform: translateX(2px); }
+  .button:active:not(:disabled),
+  .profile-filters button:active,
+  .toolbar-trash:active,
+  .rail-nav a:active { transform: scale(.97); }
+
+  .trash[open] > :not(summary),
+  #workspaceFeedback:not(:empty),
+  #profileFormFeedback:not(:empty),
+  #backupFeedback:not(:empty),
+  #licenseFeedback:not(:empty) { animation: reveal-feedback var(--motion-standard) var(--motion-ease) both; }
+
+  .profile-row[aria-busy="true"] .profile-state::before,
+  form[aria-busy="true"] .feedback:not(:empty)::before {
+    display: inline-block;
+    box-sizing: border-box;
+    width: 11px;
+    height: 11px;
+    flex: none;
+    border: 2px solid currentColor;
+    border-right-color: transparent;
+    border-radius: 50%;
+    background: none;
+    animation: progress-spin 650ms linear infinite;
+    content: "";
+  }
+  form[aria-busy="true"] .feedback:not(:empty)::before {
+    margin-right: 7px;
+    vertical-align: 0;
+  }
+
+  dialog {
+    opacity: 0;
+    transform: translateY(11px) scale(.985);
+    transition:
+      transform var(--motion-standard) var(--motion-ease),
+      opacity var(--motion-standard) var(--motion-ease),
+      overlay var(--motion-standard) allow-discrete,
+      display var(--motion-standard) allow-discrete;
+  }
+  dialog[open] { opacity: 1; transform: none; }
+  dialog::backdrop {
+    opacity: 0;
+    transition:
+      opacity var(--motion-standard) var(--motion-ease),
+      overlay var(--motion-standard) allow-discrete,
+      display var(--motion-standard) allow-discrete;
+  }
+  dialog[open]::backdrop { opacity: 1; }
+  dialog:not([open]), dialog:not([open])::backdrop { pointer-events: none; }
+
+  @starting-style {
+    dialog[open] { opacity: 0; transform: translateY(11px) scale(.985); }
+    dialog[open]::backdrop { opacity: 0; }
+  }
+}
+
+@keyframes workspace-enter {
+  from { opacity: .35; transform: translateY(9px); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes artwork-enter {
+  from { opacity: 0; transform: translateY(12px) scale(.96); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes reveal-feedback {
+  from { opacity: .35; transform: translateY(4px); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes progress-spin {
+  to { transform: rotate(360deg); }
 }
