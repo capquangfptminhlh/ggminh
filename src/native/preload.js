@@ -5,6 +5,7 @@ const {contextBridge, ipcRenderer} = require('electron');
 contextBridge.exposeInMainWorld('lhm', {
   snapshot: () => ipcRenderer.invoke('native:snapshot'),
   inspectProfile: id => ipcRenderer.invoke('native:inspect-profile', id),
+  checkProxy: input => ipcRenderer.invoke('native:check-proxy', input),
   listProfileBackups: id => ipcRenderer.invoke('native:list-profile-backups', id),
   createProfileBackup: (id, password) => ipcRenderer.invoke('native:create-profile-backup', id, password),
   restoreProfileBackup: (id, backupId, password) => ipcRenderer.invoke('native:restore-profile-backup', id, backupId, password),

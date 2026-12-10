@@ -5,6 +5,7 @@ const fs = require('node:fs');
 const {pathToFileURL} = require('node:url');
 const {app, BrowserWindow, clipboard, dialog, ipcMain} = require('electron');
 const {createNativeService, validateEdition} = require('./service');
+const {createNativeProxyCheck} = require('./proxyCheck');
 const edition = require('./edition.json');
 
 validateEdition(edition);
@@ -18,7 +19,7 @@ fs.mkdirSync(userData, {recursive:true});
 app.setPath('userData', userData);
 const rendererFile = path.join(__dirname,'ui','index.html');
 const rendererUrl = pathToFileURL(rendererFile).href;
-const rendererLocations = new Set(['', '#profileHeading', '#activityHeading', '#licenseHeading', '#engineHeading']
+const rendererLocations = new Set(['', '#profileHeading', '#activityHeading', '#licenseHeading', '#engineHeading', '#proxyHeading']
   .map(fragment => rendererUrl + fragment));
 let window;
 
@@ -79,6 +80,7 @@ async function start() {
   const handlers = {
     snapshot:service.snapshotWithIcons,
     'inspect-profile':service.inspectProfile,
+    'check-proxy':createNativeProxyCheck(),
     'list-profile-backups':service.listProfileBackups,
     'create-profile-backup':service.createProfileBackup,
     'restore-profile-backup':(id, backupId, password) => confirmProfileChange(

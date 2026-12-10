@@ -897,5 +897,65 @@ byId('licenseForm').addEventListener('submit', async event => {
   }
 });
 
+const proxyForm = byId('proxyForm');
+const proxyFeedback = byId('proxyFeedback');
+const proxyPassword = byId('proxyPassword');
+const proxyCheckButton = byId('checkProxyButton');
+const proxyStatus = {
+  invalid: 'Nhập máy chủ, cổng hợp lệ và cả hai trường xác thực nếu dùng.',
+  auth: 'Proxy từ chối xác thực. Kiểm tra tên đăng nhập và mật khẩu.',
+  unreachable: 'Không kết nối được tới máy chủ proxy.',
+  timeout: 'Hết thời gian chờ phản hồi từ proxy.',
+  protocol: 'Proxy trả lời sai giao thức đã chọn.',
+  refused: 'Proxy từ chối mở đường hầm tới địa chỉ kiểm tra.',
+  busy: 'Một lượt kiểm tra proxy đang chạy.'
+};
+
+function showProxyResult(status, message, isError = false) {
+  proxyFeedback.dataset.status = status;
+  feedback(proxyFeedback, message, isError);
+}
+
+proxyForm.addEventListener('input', () => {
+  if (!proxyForm.hasAttribute('aria-busy')) showProxyResult('', '');
+});
+
+proxyForm.addEventListener('submit', async event => {
+  event.preventDefault();
+  if (proxyForm.hasAttribute('aria-busy')) return;
+
+  const fields = byId('proxyFields');
+  const returnFocus = fields.contains(document.activeElement);
+  const input = {
+    type: byId('proxyType').value,
+    host: byId('proxyHost').value.trim(),
+    port: byId('proxyPort').value.trim(),
+    user: byId('proxyUser').value,
+    pass: proxyPassword.value
+  };
+  proxyPassword.value = '';
+  fields.disabled = true;
+  proxyForm.setAttribute('aria-busy', 'true');
+  showProxyResult('checking', 'Đang thử kết nối…');
+  try {
+    const result = await api.checkProxy(input);
+    if (result.status === 'ok') {
+      const latency = Number.isFinite(result.durationMs) ? ' · ' + result.durationMs + ' ms' : '';
+      showProxyResult('ok', 'Proxy chấp nhận kết nối thử' + latency + '.');
+    } else {
+      const message = result.status === 'invalid' && result.message ?
+        result.message : proxyStatus[result.status] || 'Không thể kiểm tra proxy.';
+      showProxyResult(result.status, message, true);
+    }
+  } catch {
+    showProxyResult('error', 'Không thể kiểm tra proxy.', true);
+  } finally {
+    input.pass = '';
+    fields.disabled = false;
+    proxyForm.removeAttribute('aria-busy');
+    if (returnFocus && document.activeElement === document.body) proxyCheckButton.focus();
+  }
+});
+
 void refreshSnapshot();
 setInterval(() => { void refreshSnapshot(); }, 2000);
