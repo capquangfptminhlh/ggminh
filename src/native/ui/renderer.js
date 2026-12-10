@@ -6,10 +6,20 @@ const browserNames = Object.freeze({ chrome: 'Google Chrome', edge: 'Microsoft E
 const dateFormatter = new Intl.DateTimeFormat('vi-VN', { dateStyle: 'medium' });
 const list = byId('profileList');
 const search = byId('searchProfiles');
+const groupFilter = byId('groupFilter');
+const browserFilter = byId('browserFilter');
+const profileSort = byId('profileSort');
+const profileOrder = new Intl.Collator('vi-VN', {numeric:true, sensitivity:'base'});
+const activityList = byId('activityList');
+const activityFilter = byId('activityFilter');
+const activityDate = new Intl.DateTimeFormat('vi-VN', {dateStyle:'short', timeStyle:'short'});
+const activityPageSize = 12;
 const profileDialog = byId('profileDialog');
 const profileName = byId('profileName');
 const profileBrowser = byId('profileBrowser');
 const profileUrl = byId('profileUrl');
+const profileGroup = byId('profileGroup');
+const profileNotes = byId('profileNotes');
 const profileBlock = byId('profileBlock');
 const profileFeedback = byId('profileFormFeedback');
 const workspaceFeedback = byId('workspaceFeedback');
@@ -27,6 +37,9 @@ const profileNotices = new Map();
 let snapshot = null;
 let snapshotRequest = null;
 let lastList = '';
+let lastGroupChoices = '';
+let lastActivity = '';
+let activityLimit = activityPageSize;
 let profileFilter = 'all';
 let lastTrash = '';
 let editing = null;
@@ -93,16 +106,69 @@ function displayState(session) {
   return ['Đang mở', 'open'];
 }
 
+function groupName(profile) {
+  const group = profile.group?.trim();
+  return !group || group === 'Default' ? '' : group;
+}
+
+function groupKey(name) {
+  return name ? 'group:' + name.normalize('NFC').toLocaleLowerCase('vi-VN') : 'unassigned';
+}
+
+function searchKey(value) {
+  return value.normalize('NFD').replace(/\p{M}/gu, '').replace(/[đĐ]/g, 'd').toLocaleLowerCase('vi-VN').trim();
+}
+
+function renderGroupChoices(profiles) {
+  const groups = new Map();
+  for (const profile of profiles) {
+    const name = groupName(profile);
+    const key = groupKey(name);
+    if (!groups.has(key)) groups.set(key, name);
+  }
+  const choices = [...groups].sort((a, b) => profileOrder.compare(a[1], b[1]));
+  const view = JSON.stringify(choices);
+  if (view === lastGroupChoices) return;
+  lastGroupChoices = view;
+
+  const previous = groupFilter.value;
+  const all = text('option', 'Tất cả nhóm');
+  all.value = '';
+  groupFilter.replaceChildren(all, ...choices.map(([key, name]) => {
+    const option = text('option', name || 'Chưa phân nhóm');
+    option.value = key;
+    return option;
+  }));
+  groupFilter.value = groups.has(previous) ? previous : '';
+  byId('profileGroupChoices').replaceChildren(...choices.filter(([, name]) => name).map(([, name]) => {
+    const option = document.createElement('option');
+    option.value = name;
+    return option;
+  }));
+}
+
 function renderProfiles() {
   if (!snapshot) return;
-  const term = search.value.trim().toLocaleLowerCase('vi');
+  renderGroupChoices(snapshot.profiles);
+  const term = searchKey(search.value);
+  const group = groupFilter.value;
+  const browser = browserFilter.value;
+  const sort = profileSort.value;
   const sessions = new Map(snapshot.active.map(session => [session.profileId, session]));
-  const profiles = snapshot.profiles.filter(profile =>
-    profile.name.toLocaleLowerCase('vi').includes(term) &&
-    (profileFilter === 'all' || sessions.has(profile.id) === (profileFilter === 'active'))
-  );
+  const profiles = snapshot.profiles.filter(profile => {
+    if (profileFilter !== 'all' && sessions.has(profile.id) !== (profileFilter === 'active')) return false;
+    const name = groupName(profile);
+    return (!group || groupKey(name) === group) &&
+      (!browser || profile.nativeBrowser === browser) &&
+      (!term || searchKey([profile.name, name || 'Chưa phân nhóm', profile.notes ?? ''].join(' ')).includes(term));
+  });
+  profiles.sort((a, b) => {
+    const recent = sort === 'recent' ? (Date.parse(b.updatedAt) || 0) - (Date.parse(a.updatedAt) || 0) : 0;
+    return recent || profileOrder.compare(a.name, b.name);
+  });
   const engines = new Map(snapshot.engines.map(engine => [engine.id, engine]));
-  const view = JSON.stringify([profiles, snapshot.profiles.length, snapshot.active, snapshot.engines, [...pending], term, profileFilter]);
+  const view = JSON.stringify([profiles, snapshot.profiles.length, snapshot.active, snapshot.engines,
+    [...pending], term, profileFilter, group, browser, sort]);
   if (lastList === view) return;
   lastList = view;
 
@@ -121,8 +187,20 @@ function renderProfiles() {
     const identityText = text('div', '', 'profile-identity-text');
     const name = text('p', profile.name, 'profile-name');
     name.title = profile.name;
-    identityText.append(name,
-      text('p', browserNames[profile.nativeBrowser], 'profile-meta'), url);
+    const details = text('p', '', 'profile-meta');
+    details.append(text('span', browserNames[profile.nativeBrowser]));
+    const group = groupName(profile);
+    if (group) {
+      const badge = text('span', group, 'profile-group');
+      badge.title = group;
+      details.append(badge);
+    }
+    identityText.append(name,details,url);
+    if (profile.notes?.trim()) {
+      const note = text('p', profile.notes.trim(), 'profile-note');
+      note.title = profile.notes;
+      identityText.append(note);
+    }
     identity.append(browserMark(profile.nativeBrowser, engine?.icon), identityText);
     row.append(identity);
     const [status, tone] = displayState(session);
@@ -158,7 +236,7 @@ function renderProfiles() {
   nextFocus?.focus();
   const total = snapshot.profiles.length;
   const resultCount = byId('profileCount');
-  const isFiltered = Boolean(term) || profileFilter !== 'all';
+  const isFiltered = Boolean(term || group || browser) || profileFilter !== 'all';
   resultCount.textContent = isFiltered ? profiles.length + ' / ' + total + ' hồ sơ' : total + ' hồ sơ';
   resultCount.hidden = !isFiltered;
   byId('totalProfileCount').textContent = total;
@@ -172,7 +250,7 @@ function renderProfiles() {
     closed: 'Không có hồ sơ đã đóng.',
   };
   empty.hidden = profiles.length > 0;
-  empty.textContent = term ? 'Không tìm thấy hồ sơ khớp.' : emptyMessages[profileFilter];
+  empty.textContent = term || group || browser ? 'Không tìm thấy hồ sơ khớp.' : emptyMessages[profileFilter];
 }
 
 function renderTrash() {
@@ -192,6 +270,51 @@ function renderTrash() {
       { disabled: pending.has(profile.id) }));
     return row;
   }));
+}
+
+const activityActions = Object.freeze({
+  'profile-created': ['profiles','Đã tạo hồ sơ'],
+  'profile-updated': ['profiles','Đã cập nhật hồ sơ'],
+  'profile-opened': ['sessions','Đã mở hồ sơ'],
+  'profile-close-requested': ['sessions','Đã yêu cầu đóng hồ sơ'],
+  'profile-trashed': ['profiles','Đã chuyển hồ sơ vào thùng rác'],
+  'profile-restored': ['profiles','Đã khôi phục hồ sơ từ thùng rác'],
+  'backup-created': ['backups','Đã tạo bản sao lưu'],
+  'backup-restored': ['backups','Đã khôi phục bản sao lưu'],
+  'backup-removed': ['backups','Đã xóa bản sao lưu'],
+});
+
+function renderActivity() {
+  if (!snapshot) return;
+  const entries = (snapshot.activity ?? []).filter(entry => Object.hasOwn(activityActions, entry.action));
+  const category = activityFilter.value;
+  const available = snapshot.activityAvailable !== false;
+  const matching = category === 'all' ? entries : entries.filter(entry => activityActions[entry.action][0] === category);
+  const visible = matching.slice(0, activityLimit);
+  const view = JSON.stringify([visible, matching.length, category, available]);
+  if (view === lastActivity) return;
+  lastActivity = view;
+
+  activityList.replaceChildren(...visible.map(entry => {
+    const [category, label] = activityActions[entry.action];
+    const row = text('li', '', 'activity-row');
+    row.dataset.activityAction = entry.action;
+    row.dataset.category = category;
+    const description = text('div', '', 'activity-description');
+    description.append(text('p',label,'activity-action'), text('p',entry.profileName,'muted'));
+    const timestamp = new Date(entry.at);
+    const time = text('time', Number.isNaN(timestamp.valueOf()) ? '—' : activityDate.format(timestamp), 'activity-time');
+    if (!Number.isNaN(timestamp.valueOf())) time.dateTime = timestamp.toISOString();
+    row.append(description,time);
+    return row;
+  }));
+  const notice = byId('activityNotice');
+  notice.hidden = available;
+  notice.textContent = 'Tạm thời chưa ghi được nhật ký thao tác.';
+  const empty = byId('activityEmpty');
+  empty.hidden = matching.length > 0 || !available;
+  empty.textContent = category === 'all' ? 'Chưa có thao tác hồ sơ nào.' : 'Chưa có thao tác thuộc loại đã chọn.';
+  byId('activityPagination').hidden = matching.length <= visible.length;
 }
 
 function renderLicense() {
@@ -272,6 +395,7 @@ function refreshSnapshot() {
     snapshot = value;
     renderProfiles();
     renderTrash();
+    renderActivity();
     renderLicense();
     renderEngines();
     renderBackupControls();
@@ -453,6 +577,7 @@ async function runBackupAction(name) {
     } else {
       action.update?.(context, result, selection);
       feedback(backupFeedback, action.done);
+      void refreshAfterAction();
     }
   } catch (error) {
     if (backupContext === context) {
@@ -495,6 +620,8 @@ function openEditor(profile = null) {
   byId('browserHelp').textContent = profile ? 'Để đổi trình duyệt, tạo hồ sơ mới.' :
     'Chọn một trình duyệt đã cài trên máy.';
   profileUrl.value = profile?.startUrl || '';
+  profileGroup.value = profile ? groupName(profile) : '';
+  profileNotes.value = profile?.notes || '';
   profileBlock.checked = profile?.blockSitePermissions === true;
   feedback(profileFeedback, '');
   profileDialog.showModal();
@@ -521,7 +648,7 @@ byId('profileForm').addEventListener('submit', async event => {
     return;
   }
 
-  const profile = { name, nativeBrowser: profileBrowser.value, startUrl };
+  const profile = {name,nativeBrowser:profileBrowser.value,startUrl,group:profileGroup.value.trim(),notes:profileNotes.value};
   if (editing) profile.id = editing.id;
   if (profileBlock.checked || typeof editing?.blockSitePermissions === 'boolean') {
     profile.blockSitePermissions = profileBlock.checked;
@@ -557,6 +684,16 @@ byId('skipLink').addEventListener('click', event => {
   byId('workspace').focus();
 });
 search.addEventListener('input', renderProfiles);
+for (const filter of [groupFilter,browserFilter,profileSort]) filter.addEventListener('change', renderProfiles);
+activityFilter.addEventListener('change', () => {
+  activityLimit = activityPageSize;
+  renderActivity();
+});
+byId('activityMore').addEventListener('click', () => {
+  activityLimit += activityPageSize;
+  renderActivity();
+  if (byId('activityPagination').hidden) activityFilter.focus({preventScroll:true});
+});
 const trashDetails = byId('trashDetails');
 const viewTrash = byId('viewTrash');
 viewTrash.addEventListener('click', () => {

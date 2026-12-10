@@ -11,6 +11,7 @@ const {isolatedPaths, rejectSymlinks} = require('../privacy/isolation');
 const {LicenseManager, verifyLicense} = require('../licensing/manager');
 const {LicensePolicy} = require('../licensing/enforcement');
 const {NativeProfileBackups} = require('./profileBackups');
+const {createNativeActivity} = require('./activity');
 
 const editions = {
   qa: {id:'com.lhmcrm.browser.native.qa', name:'LHM Browser Native QA'},
@@ -18,7 +19,7 @@ const editions = {
 };
 const PREVIEW_ISSUER_SPKI = '4d7706893b134e4cb2cfe266eebed30ed9bf5ea4c17a4317d18744b00fdf9117';
 const browsers = ['chrome','edge','firefox'];
-const saveKeys = ['id','name','startUrl','nativeBrowser','blockSitePermissions'];
+const saveKeys = ['id','name','startUrl','nativeBrowser','blockSitePermissions','group','notes'];
 const storageChecks = {
   chromium: [['Default',true],['Default/Network',true],['Default/Network/Cookies',false],
     ['Default/Cookies',false],['Default/Local Storage',true],['Default/IndexedDB',true],
@@ -80,9 +81,28 @@ class OfflineLicensePolicy extends LicensePolicy {
 }
 
 function profileView(profile) {
-  const {id,name,startUrl,nativeBrowser,blockSitePermissions} = profile;
+  const {id,name,startUrl,nativeBrowser,blockSitePermissions,group,notes,updatedAt} = profile;
+  const date = typeof updatedAt === 'string' ? Date.parse(updatedAt) : NaN;
   return {id,name,startUrl,nativeBrowser,
+    group:typeof group === 'string' && group.trim() ? group : 'Default',
+    notes:typeof notes === 'string' ? notes : '',
+    ...(Number.isFinite(date) ? {updatedAt:new Date(date).toISOString()} : {}),
     ...(typeof blockSitePermissions === 'boolean' ? {blockSitePermissions} : {})};
+}
+
+function profileOrganization(input) {
+  const fields = {};
+  if (input.group !== undefined) {
+    if (typeof input.group !== 'string' || input.group.trim().length > 100 || /[\u0000-\u001f\u007f-\u009f]/.test(input.group))
+      throw Error('Nhóm phải là văn bản một dòng, tối đa 100 ký tự.');
+    fields.group = input.group.trim() || 'Default';
+  }
+  if (input.notes !== undefined) {
+    if (typeof input.notes !== 'string' || input.notes.length > 2000 || /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f]/.test(input.notes))
+      throw Error('Ghi chú phải là văn bản tối đa 2.000 ký tự.');
+    fields.notes = input.notes;
+  }
+  return fields;
 }
 
 function createNativeService({storageDir, edition, clock = Date.now, readBrowserIcon,
@@ -96,6 +116,7 @@ function createNativeService({storageDir, edition, clock = Date.now, readBrowser
   store.licensePolicy = policy;
   launcher.licensePolicy = policy;
   const backups = new NativeProfileBackups(store, launcher, manager.installationId);
+  const activity = createNativeActivity(storageDir,clock);
   const failedStarts = new Map();
   const icons = new Map();
 
@@ -153,7 +174,7 @@ function createNativeService({storageDir, edition, clock = Date.now, readBrowser
       trash:recoverableProfiles(clock()).map(profile => ({...profileView(profile), expiresAt:profile.expiresAt})),
       active:launcher.listActive().map(({profileId,stopping,slowClosing,waitingForDialog}) =>
         ({profileId,stopping,slowClosing,waitingForDialog})),
-      engines, license:licenseView()};
+      engines, license:licenseView(), ...activity.view()};
   }
 
   function getIcon(id, executable) {
@@ -166,12 +187,22 @@ function createNativeService({storageDir, edition, clock = Date.now, readBrowser
     return icon;
   }
 
+  function runBackup(action, id, operation) {
+    const profile = existingProfile(id);
+    const result = operation();
+    if (result) activity.record(action,profile);
+    return result;
+  }
+
   return {
     inspectProfile,
     listProfileBackups: id => backups.list(id),
-    createProfileBackup: (id, password) => backups.create(id, password),
-    restoreProfileBackup: (id, backupId, password) => backups.restore(id, backupId, password),
-    removeProfileBackup: (id, backupId) => backups.remove(id, backupId),
+    createProfileBackup: (id, password) =>
+      runBackup('backup-created',id,() => backups.create(id,password)),
+    restoreProfileBackup: (id, backupId, password) =>
+      runBackup('backup-restored',id,() => backups.restore(id,backupId,password)),
+    removeProfileBackup: (id, backupId) =>
+      runBackup('backup-removed',id,() => backups.remove(id,backupId)),
     snapshot() {
       return snapshotView(detectNativeBrowsers().map(({id,executable}) => ({id,available:!!executable})));
     },
@@ -191,25 +222,32 @@ function createNativeService({storageDir, edition, clock = Date.now, readBrowser
         throw Error('Thông tin hồ sơ không hợp lệ.');
       }
       if (!browsers.includes(input.nativeBrowser)) throw Error('Chọn trình duyệt Chrome, Edge hoặc Firefox.');
+      const fields = profileOrganization(input);
       const firefox = input.nativeBrowser === 'firefox';
-      if (input.id !== undefined && existingProfile(input.id).nativeBrowser !== input.nativeBrowser) {
+      const previous = input.id === undefined ? null : profileView(existingProfile(input.id));
+      if (previous && previous.nativeBrowser !== input.nativeBrowser) {
         throw Error('Hãy tạo hồ sơ mới để đổi trình duyệt.');
       }
       let startUrl;
       try { startUrl = safeWebUrl(input.startUrl); }
       catch { throw Error('Trang khởi động phải là địa chỉ HTTP hoặc HTTPS hợp lệ.'); }
-      return profileView(store.saveProfile({...input,startUrl,
+      const saved = profileView(store.saveProfile({...input,...fields,startUrl,
         engine:firefox?'gecko':'chromium', engine_type:firefox?'firefox':'chromium',
         fingerprint:{mode:'native'}, proxy:{type:'direct'}}));
+      if (!previous) activity.record('profile-created',saved);
+      else if (Object.keys(saved).some(key => key !== 'updatedAt' && saved[key] !== previous[key]))
+        activity.record('profile-updated',saved);
+      return saved;
     },
     async startProfile(id) {
-      existingProfile(id);
+      const profile = existingProfile(id);
       policy.require('profiles');
       try {
         backups.recover(id);
         if (inspectProfile(id).state === 'blocked') throw Error('Kiểm tra lưu trữ chưa đạt. Giữ hồ sơ đóng và kiểm tra thư mục dữ liệu.');
         const started = await launcher.start(id);
         failedStarts.delete(id);
+        if (!started.alreadyRunning) activity.record('profile-opened',profile);
         return {profileId:started.profileId,alreadyRunning:!!started.alreadyRunning};
       } catch (error) {
         const now = clock();
@@ -220,16 +258,20 @@ function createNativeService({storageDir, edition, clock = Date.now, readBrowser
       }
     },
     stopProfile(id) {
-      existingProfile(id);
+      const profile = existingProfile(id);
       const result = launcher.stop(id);
       if (!result.success) throw Error('Hồ sơ đã dừng hoặc đang xử lý yêu cầu đóng.');
+      activity.record('profile-close-requested',profile);
       return {success:true,pendingExit:!!result.pendingExit};
     },
     trashProfile(id) {
-      existingProfile(id);
+      const profile = existingProfile(id);
       if (launcher.isBusy(id)) throw Error('Hãy đóng hồ sơ trước khi chuyển vào thùng rác.');
       const moved = store.trashProfile(id, clock());
-      if (moved) failedStarts.delete(id);
+      if (moved) {
+        failedStarts.delete(id);
+        activity.record('profile-trashed',profile);
+      }
       return moved;
     },
     restoreProfile(id) {
@@ -238,7 +280,9 @@ function createNativeService({storageDir, edition, clock = Date.now, readBrowser
         throw Error('Hồ sơ không còn trong thùng rác hoặc đã quá hạn khôi phục.');
       }
       policy.assertCapacity(store.getProfiles().length, 1);
-      return profileView(store.restoreTrashedProfile(id, now));
+      const profile = profileView(store.restoreTrashedProfile(id, now));
+      activity.record('profile-restored',profile);
+      return profile;
     },
     activateLicense(token) {
       let claims;

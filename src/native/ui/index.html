@@ -15,6 +15,7 @@
       <div class="brand"><span class="brand-mark" aria-hidden="true">LH</span><span>LHM Browser</span></div>
       <nav class="rail-nav" aria-label="Điều hướng chính">
         <a href="#profileHeading" aria-current="location"><span class="rail-icon icon-profiles" aria-hidden="true"></span>Hồ sơ</a>
+        <a href="#activityHeading"><span class="rail-icon icon-activity" aria-hidden="true"></span>Nhật ký</a>
         <a href="#licenseHeading"><span class="rail-icon icon-license" aria-hidden="true"></span>Giấy phép</a>
         <a href="#engineHeading"><span class="rail-icon icon-engine" aria-hidden="true"></span>Trình duyệt</a>
       </nav>
@@ -65,8 +66,8 @@
         <div class="panel-header profile-header">
           <h2 id="profileHeading" tabindex="-1">Danh sách hồ sơ</h2>
           <label class="search" for="searchProfiles">
-            <span class="visually-hidden">Tìm theo tên hồ sơ</span>
-            <input id="searchProfiles" type="search" autocomplete="off" placeholder="Tìm theo tên hồ sơ">
+            <span class="visually-hidden">Tìm tên, nhóm hoặc ghi chú</span>
+            <input id="searchProfiles" type="search" autocomplete="off" placeholder="Tìm tên, nhóm hoặc ghi chú">
           </label>
         </div>
         <div class="profile-toolbar">
@@ -77,6 +78,25 @@
           </div>
           <button id="viewTrash" class="toolbar-trash" type="button" aria-controls="trashDetails" aria-expanded="false">Thùng rác</button>
           <p id="profileCount" class="result-count muted" role="status" hidden></p>
+        </div>
+        <div class="profile-refinements" role="group" aria-label="Lọc và sắp xếp hồ sơ">
+          <label for="groupFilter">Nhóm
+            <select id="groupFilter"><option value="">Tất cả nhóm</option></select>
+          </label>
+          <label for="browserFilter">Trình duyệt
+            <select id="browserFilter">
+              <option value="">Tất cả trình duyệt</option>
+              <option value="chrome">Google Chrome</option>
+              <option value="edge">Microsoft Edge</option>
+              <option value="firefox">Mozilla Firefox</option>
+            </select>
+          </label>
+          <label for="profileSort">Sắp xếp
+            <select id="profileSort">
+              <option value="recent">Mới cập nhật</option>
+              <option value="name">Tên A–Z</option>
+            </select>
+          </label>
         </div>
         <p id="workspaceFeedback" class="feedback" role="status" aria-live="polite"></p>
         <div class="profile-columns" aria-hidden="true">
@@ -92,6 +112,27 @@
           <p id="emptyTrash" class="muted">Thùng rác trống.</p>
           <ul id="trashList" class="profile-list trash-list" aria-label="Hồ sơ trong thùng rác"></ul>
         </details>
+      </section>
+
+      <section class="panel activity-panel" aria-labelledby="activityHeading">
+        <div class="panel-header activity-header">
+          <h2 id="activityHeading" tabindex="-1">Nhật ký thao tác</h2>
+          <label for="activityFilter" class="activity-filter">
+            <span class="visually-hidden">Loại thao tác</span>
+            <select id="activityFilter">
+              <option value="all">Tất cả thao tác</option>
+              <option value="profiles">Quản lý hồ sơ</option>
+              <option value="sessions">Mở và đóng hồ sơ</option>
+              <option value="backups">Sao lưu và khôi phục</option>
+            </select>
+          </label>
+        </div>
+        <p id="activityNotice" class="activity-notice muted" hidden></p>
+        <ul id="activityList" class="activity-list" aria-labelledby="activityHeading"></ul>
+        <p id="activityEmpty" class="empty">Đang tải nhật ký…</p>
+        <div id="activityPagination" class="activity-pagination" hidden>
+          <button id="activityMore" type="button" class="button">Xem thêm</button>
+        </div>
       </section>
 
       <aside class="sidebar" aria-labelledby="settingsHeading">
@@ -141,18 +182,29 @@
         <label for="profileName">Tên hồ sơ</label>
         <input id="profileName" maxlength="160" required autocomplete="off" autofocus>
       </div>
-      <div class="field">
-        <label for="profileBrowser">Trình duyệt</label>
-        <select id="profileBrowser" aria-describedby="browserHelp">
-          <option value="chrome">Google Chrome</option>
-          <option value="edge">Microsoft Edge</option>
-          <option value="firefox">Mozilla Firefox</option>
-        </select>
-        <p class="field-help" id="browserHelp">Chọn một trình duyệt đã cài trên máy.</p>
+      <div class="profile-form-options">
+        <div class="field">
+          <label for="profileBrowser">Trình duyệt</label>
+          <select id="profileBrowser" aria-describedby="browserHelp">
+            <option value="chrome">Google Chrome</option>
+            <option value="edge">Microsoft Edge</option>
+            <option value="firefox">Mozilla Firefox</option>
+          </select>
+          <p class="field-help" id="browserHelp">Chọn một trình duyệt đã cài trên máy.</p>
+        </div>
+        <div class="field profile-group-field">
+          <label for="profileGroup">Nhóm</label>
+          <input id="profileGroup" maxlength="100" list="profileGroupChoices" autocomplete="off" placeholder="Chưa phân nhóm">
+          <datalist id="profileGroupChoices"></datalist>
+        </div>
       </div>
       <div class="field">
         <label for="profileUrl">Trang khởi động</label>
         <input id="profileUrl" type="url" inputmode="url" required spellcheck="false" placeholder="https://example.com/">
+      </div>
+      <div class="field profile-notes-field">
+        <label for="profileNotes">Ghi chú</label>
+        <textarea id="profileNotes" maxlength="2000" rows="3"></textarea>
       </div>
       <div class="privacy-field">
         <label class="check-label" for="profileBlock">

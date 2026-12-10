@@ -18,7 +18,7 @@ fs.mkdirSync(userData, {recursive:true});
 app.setPath('userData', userData);
 const rendererFile = path.join(__dirname,'ui','index.html');
 const rendererUrl = pathToFileURL(rendererFile).href;
-const rendererLocations = new Set(['', '#profileHeading', '#licenseHeading', '#engineHeading']
+const rendererLocations = new Set(['', '#profileHeading', '#activityHeading', '#licenseHeading', '#engineHeading']
   .map(fragment => rendererUrl + fragment));
 let window;
 

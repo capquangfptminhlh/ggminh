@@ -26,11 +26,12 @@ async function run() {
   let now = Date.parse('2026-12-07T06:00:00Z');
   const calls = [];
   let failStart = false;
+  let alreadyRunning = false;
   const launcherFactory = (store, options) => {
     assert.equal(options.nativeOnly, true);
     return {
       listActive:() => [],
-      start:id => { if (failStart) throw Error('Không tìm thấy trình duyệt.'); calls.push(store.getProfile(id)); return {profileId:id}; },
+      start:id => { if (failStart) throw Error('Không tìm thấy trình duyệt.'); calls.push(store.getProfile(id)); return {profileId:id,alreadyRunning}; },
       stop:id => ({success:true, id}),
       isBusy:() => false,
       findNativeBrowserBinary:() => 'installed'
@@ -43,6 +44,9 @@ async function run() {
   assert.equal(initial.license.state,'trial');
   assert.equal(initial.license.maxProfiles,10);
   assert.deepEqual(initial.engines.map(engine => engine.id),['chrome','edge','firefox']);
+
+  assert.deepEqual(initial.activity,[]);
+  assert.equal(initial.activityAvailable,true);
 
   const requests = [];
   const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aHYQAAAAASUVORK5CYII=', 'base64');
@@ -80,7 +84,28 @@ async function run() {
   assert.throws(() => service.saveProfile({...input, fingerprint:{mode:'custom'}}), /hồ sơ/i);
   assert.throws(() => service.saveProfile({...input, nativeBrowser:'camoufox'}), /trình duyệt/i);
   assert.throws(() => service.saveProfile({...input, startUrl:'file:///C:/Windows/win.ini'}), /HTTP/i);
-  const created = service.saveProfile(input);
+  const created = service.saveProfile({...input,group:'  Công việc  ',notes:'Ghi chú riêng\nDòng thứ hai'});
+  assert.equal(created.group,'Công việc');
+  assert.equal(created.notes,'Ghi chú riêng\nDòng thứ hai');
+  assert.equal(new Date(created.updatedAt).toISOString(),created.updatedAt);
+  assert.deepEqual(service.snapshot().activity,[{
+    action:'profile-created',at:new Date(now).toISOString(),profileId:created.id,profileName:created.name
+  }]);
+  assert.throws(() => service.saveProfile({...input,id:created.id,group:7}), /nhóm/i);
+  assert.throws(() => service.saveProfile({...input,id:created.id,group:'a'.repeat(101)}), /nhóm/i);
+  assert.throws(() => service.saveProfile({...input,id:created.id,group:'a\u0000b'}), /nhóm/i);
+  assert.throws(() => service.saveProfile({...input,id:created.id,notes:{}}), /ghi chú/i);
+  assert.throws(() => service.saveProfile({...input,id:created.id,notes:'a'.repeat(2001)}), /ghi chú/i);
+  assert.throws(() => service.saveProfile({...input,id:created.id,notes:'a\u0000b'}), /ghi chú/i);
+  const preserved = service.saveProfile({...input,id:created.id});
+  assert.equal(preserved.group,'Công việc');
+  assert.equal(preserved.notes,created.notes);
+  assert.equal(service.snapshot().activity.length,1,'Failed and unchanged saves should not be logged');
+  const cleared = service.saveProfile({...input,id:created.id,group:' ',notes:''});
+  assert.equal(cleared.group,'Default');
+  assert.equal(cleared.notes,'');
+  assert.equal(service.snapshot().activity[0].action,'profile-updated');
+  service.saveProfile({...input,id:created.id,group:'Công việc',notes:created.notes});
   assert.equal(created.nativeBrowser,'firefox');
   assert.equal(created.blockSitePermissions,true);
   const empty = service.inspectProfile(created.id);
@@ -108,11 +133,25 @@ async function run() {
   assert.equal(fs.readFileSync(marker, 'utf8'), 'Later synthetic fixture');
   assert.equal(service.restoreProfileBackup(created.id, backup.id, backupPassword).restored, true);
   assert.equal(fs.readFileSync(marker, 'utf8'), 'Synthetic fixture');
+  const temporaryBackup = service.createProfileBackup(created.id,backupPassword);
+  assert.equal(service.removeProfileBackup(created.id,temporaryBackup.id),true);
+  const afterRemoval = service.snapshot().activity;
+  assert.equal(afterRemoval[0].action,'backup-removed');
+  assert.equal(service.removeProfileBackup(created.id,temporaryBackup.id),false);
+  assert.deepEqual(service.snapshot().activity,afterRemoval);
   assert.throws(() => service.saveProfile({...input,id:created.id,nativeBrowser:'edge'}), /hồ sơ mới/i);
   await service.startProfile(created.id);
   assert.equal(calls[0].engine_type,'firefox');
   assert.deepEqual(calls[0].fingerprint,{mode:'native'});
   assert.deepEqual(calls[0].proxy,{type:'direct'});
+  alreadyRunning = true;
+  const afterOpening = service.snapshot().activity;
+  assert.equal((await service.startProfile(created.id)).alreadyRunning,true);
+  assert.deepEqual(service.snapshot().activity,afterOpening);
+  alreadyRunning = false;
+  service.stopProfile(created.id);
+  const afterClose = service.snapshot().activity;
+  assert.equal(afterClose[0].action,'profile-close-requested');
   failStart=true;
   const openFailure=error => /Không tìm thấy trình duyệt/.test(error.message) && !/3 lần/.test(error.message);
   await assert.rejects(service.startProfile(created.id),openFailure);
@@ -121,11 +160,22 @@ async function run() {
   now+=61000;
   await assert.rejects(service.startProfile(created.id),openFailure);
   failStart=false;
+  assert.deepEqual(service.snapshot().activity,afterClose,'Failed starts should not be logged');
   assert.equal(service.trashProfile(created.id),true);
   assert.equal(service.snapshot().profiles.length,0);
   assert.equal(service.snapshot().trash[0].id,created.id);
   assert.equal(service.restoreProfile(created.id).id,created.id);
   assert.equal(service.listProfileBackups(created.id)[0].id, backup.id);
+
+  const activity = service.snapshot().activity;
+  assert.deepEqual(activity.map(event => event.action),[
+    'profile-restored','profile-trashed','profile-close-requested','profile-opened',
+    'backup-removed','backup-created','backup-restored','backup-created',
+    'profile-updated','profile-updated','profile-created'
+  ]);
+  assert(activity.every(event => event.profileId === created.id && event.profileName === created.name));
+  assert(!/127\.0\.0\.1|Ghi chú riêng|synthetic-backup-password/.test(JSON.stringify(activity)));
+  assert.deepEqual((await service.snapshotWithIcons()).activity,activity);
 
   const claims = {version:2,licenseId:'lic_'+'a'.repeat(24),installationId:initial.license.installationId,
     customer:'Fixture',plan:'starter',maxProfiles:20,features:['profiles'],issuedAt:new Date(now).toISOString(),
@@ -135,6 +185,24 @@ async function run() {
   const restarted = createNativeService(options);
   assert.equal(restarted.snapshot().license.state,'licensed');
   assert.equal(restarted.snapshot().profiles[0].blockSitePermissions,true);
+  assert.equal(restarted.snapshot().profiles[0].group,'Công việc');
+  assert.equal(restarted.snapshot().profiles[0].notes,created.notes);
+  assert.deepEqual(restarted.snapshot().activity,activity);
+  const historyFile = path.join(root,'native-activity.json');
+  const savedHistory = fs.readFileSync(historyFile,'utf8');
+  const historyData = JSON.parse(savedHistory);
+  fs.writeFileSync(historyFile, JSON.stringify({...historyData,entries:Array(120).fill(activity.at(-1))}));
+  const atCapacity = createNativeService(options);
+  atCapacity.stopProfile(created.id);
+  assert.equal(atCapacity.snapshot().activity.length,120);
+  assert.equal(atCapacity.snapshot().activity[0].action,'profile-close-requested');
+  fs.writeFileSync(historyFile,'invalid fixture');
+  const fallback = createNativeService(options);
+  assert.equal(fallback.snapshot().activityAvailable,false);
+  assert.deepEqual(fallback.snapshot().activity,[]);
+  assert.equal(fallback.stopProfile(created.id).success,true);
+  assert.equal(fs.readFileSync(historyFile,'utf8'),'invalid fixture');
+  fs.writeFileSync(historyFile,savedHistory);
   const expiredTrash = restarted.saveProfile({...input,name:'Older fixture'});
   restarted.trashProfile(expiredTrash.id);
   now+=5*86400000;

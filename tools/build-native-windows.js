@@ -28,6 +28,7 @@ const NATIVE_FILES = [
   'src/native/main.js',
   'src/native/preload.js',
   'src/native/service.js',
+  'src/native/activity.js',
   'src/native/profileBackups.js',
   'src/native/ui/index.html',
   'src/native/ui/renderer.js',
