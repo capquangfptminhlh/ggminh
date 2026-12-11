@@ -72,8 +72,9 @@ class Store {
       try{return action()}finally{this.mutationLocks.delete(key)}
     });
   }
-  constructor(baseDir) {
+  constructor(baseDir, {nativeCamoufox = false} = {}) {
     this.baseDir = baseDir || path.resolve(__dirname, '../../data');
+    this.nativeCamoufox = nativeCamoufox === true;
     this.dbFile = path.join(this.baseDir, 'db.json');
     fs.mkdirSync(path.join(this.baseDir, 'profiles'), { recursive: true });
     // Optional companion hook, wired by main.js (the Store itself owns
@@ -210,6 +211,8 @@ class Store {
       this.licensePolicy.assertCapacity(this.data.profiles.length,1);
     const old = existingIndex >= 0 ? this.data.profiles[existingIndex] : {};
     const nativeBrowser=input.nativeBrowser===undefined?old.nativeBrowser:input.nativeBrowser;
+    if(nativeBrowser==='camoufox'&&!this.nativeCamoufox&&old.nativeBrowser!=='camoufox')
+      throw Error('This browser is unavailable in the current edition.');
     const nativeSpec=nativeBrowser===undefined?null:nativeBrowserSpec(nativeBrowser);
     if(old.nativeBrowser!==undefined&&nativeBrowser!==old.nativeBrowser)
       throw Error('Create a new profile to use a different browser.');

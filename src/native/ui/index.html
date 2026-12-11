@@ -90,6 +90,7 @@
               <option value="chrome">Google Chrome</option>
               <option value="edge">Microsoft Edge</option>
               <option value="firefox">Mozilla Firefox</option>
+              <option value="camoufox">Camoufox</option>
             </select>
           </label>
           <label for="profileSort">Sắp xếp
@@ -189,7 +190,11 @@
               </span>
               <span>Camoufox</span>
             </span>
-            <span class="engine-availability">Chưa hỗ trợ</span>
+            <span id="camoufoxState" class="engine-availability">Chưa nhập engine</span>
+          </div>
+          <div id="camoufoxInstall" class="engine-install" hidden>
+            <button id="importCamoufox" type="button" class="button" disabled>Nhập gói Camoufox</button>
+            <p id="camoufoxFeedback" class="feedback" role="status" aria-live="polite"></p>
           </div>
         </section>
         <section id="proxyPanel" class="panel proxy-panel" aria-labelledby="proxyHeading">
@@ -244,6 +249,7 @@
             <option value="chrome">Google Chrome</option>
             <option value="edge">Microsoft Edge</option>
             <option value="firefox">Mozilla Firefox</option>
+            <option value="camoufox" disabled>Camoufox</option>
           </select>
           <p class="field-help" id="browserHelp">Chọn một trình duyệt đã cài trên máy.</p>
         </div>

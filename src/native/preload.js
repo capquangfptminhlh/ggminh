@@ -5,6 +5,7 @@ const {contextBridge, ipcRenderer} = require('electron');
 contextBridge.exposeInMainWorld('lhm', {
   snapshot: () => ipcRenderer.invoke('native:snapshot'),
   inspectProfile: id => ipcRenderer.invoke('native:inspect-profile', id),
+  importCamoufox: () => ipcRenderer.invoke('native:import-camoufox'),
   checkProxy: input => ipcRenderer.invoke('native:check-proxy', input),
   listProfileBackups: id => ipcRenderer.invoke('native:list-profile-backups', id),
   createProfileBackup: (id, password) => ipcRenderer.invoke('native:create-profile-backup', id, password),

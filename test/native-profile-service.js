@@ -17,6 +17,50 @@ const edition = {
   licenseIssuerSpkiSha256:fingerprint(publicKey)
 };
 
+async function verifyCamoufoxService(options) {
+  const storageDir = path.join(options.storageDir,'optional-camoufox');
+  let verified = false;
+  let launchAllowed = true;
+  let verificationCount = 0;
+  let launched = 0;
+  const camoufox = {
+    status: () => ({available:verified,valid:verified}),
+    async refreshAsync() {
+      verificationCount += 1;
+      verified = launchAllowed;
+      return this.status();
+    }
+  };
+  const service = createNativeService({...options,storageDir,camoufox,
+    launcherFactory(store, launchOptions) {
+      assert.equal(launchOptions.nativeCamoufox,camoufox);
+      return {...options.launcherFactory(store,launchOptions),start(id) {
+        launched += 1;
+        assert.equal(store.getProfile(id).engine_type,'camoufox');
+        return {profileId:id,alreadyRunning:false};
+      }};
+    }
+  });
+  const input = {name:'Camoufox test',nativeBrowser:'camoufox',startUrl:'http://127.0.0.1:8123/'};
+  assert.deepEqual(service.snapshot().engines.at(-1),{id:'camoufox',available:false});
+  assert.throws(() => service.saveProfile(input),/nhập engine/i);
+  await camoufox.refreshAsync();
+  const profile = service.saveProfile(input);
+  assert.deepEqual(service.snapshot().engines.at(-1),{id:'camoufox',available:true});
+  assert.equal(service.inspectProfile(profile.id).state,'uninitialized');
+  const pending = service.startProfile(profile.id);
+  assert.equal(service.canChangeCamoufox(),false);
+  await pending;
+  assert.equal(launched,1);
+  assert.equal(verificationCount,2);
+  assert.equal(service.canChangeCamoufox(),true);
+  launchAllowed = false;
+  await assert.rejects(service.startProfile(profile.id),/Camoufox chưa sẵn sàng/i);
+  assert.equal(launched,1);
+  assert.equal(service.snapshot().engines.at(-1).available,false);
+  assert.equal(service.saveProfile({...input,id:profile.id,name:'Renamed'}).name,'Renamed');
+}
+
 async function run() {
   assert.throws(() => validateEdition({...edition, licenseIssuerSpkiSha256:'0'.repeat(64)}));
   assert.throws(() => validateEdition({...edition, mode:'commercial', productId:'com.lhmcrm.browser.native',
@@ -38,6 +82,7 @@ async function run() {
     };
   };
   const options = {storageDir:root, edition, clock:() => now, launcherFactory};
+  await verifyCamoufoxService(options);
   const service = createNativeService(options);
   const initial = service.snapshot();
   assert.equal(initial.edition,'qa');

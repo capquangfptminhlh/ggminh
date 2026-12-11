@@ -25,6 +25,11 @@ function createLaunchArgs({ engine, profileDir, url, urls, fingerprint = {}, pro
       '--user-data-dir=' + profileDir, '--no-first-run', '--no-default-browser-check',
       '--disable-sync', '--no-proxy-server', ...startUrls
     ];
+    // A reopened Camoufox profile could leave a blank window with -new-window.
+    if (engine === 'camoufox') return [
+      '-no-remote', '-wait-for-browser', '-profile', profileDir,
+      ...startUrls.flatMap(address => ['-url', address])
+    ];
   }
   if (engine === 'gecko') {
     if (port) throw new Error('Gecko does not support Chromium CDP endpoints');

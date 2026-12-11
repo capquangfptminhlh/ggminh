@@ -107,6 +107,60 @@ async function run() {
       nativeOnly:true, port:9222}), /CDP/i);
     assert(!createLaunchArgs({engine:'chromium', profileDir:root, url:control.startUrl,
       nativeOnly:true}).some(value => value.includes('AutomationControlled')));
+
+    const camoufoxStore = new Store(root,{nativeCamoufox:true});
+    const camoufox = camoufoxStore.saveProfile({...control,nativeBrowser:'camoufox',blockSitePermissions:true});
+    const camoufoxBinary = path.join(root,'camoufox.exe');
+    fs.writeFileSync(camoufoxBinary,'verified fixture');
+    let verified = false;
+    const camoufoxLauncher = new BrowserLauncher(camoufoxStore,{
+      nativeOnly:true,
+      nativeCamoufox:{
+        resolve(engine) {
+          assert.equal(engine,'camoufox');
+          if (!verified) throw Error('Camoufox chưa được kiểm tra');
+          return camoufoxBinary;
+        }
+      },
+      spawnProcess:launcher.spawnProcess,
+      stopProcess:launcher.stopProcess,
+      completionVerifier:() => true
+    });
+    await assert.rejects(camoufoxLauncher.start(camoufox.id),/kiểm tra/);
+    assert.equal(calls.length,3);
+    verified = true;
+    const launchEnvKeys = ['CAMOU_CONFIG','CAMOU_CONFIG_1','CAMOU_PREFS_1','PW_PIPE_READ','PW_PIPE_WRITE'];
+    const oldEnvironment = new Map(launchEnvKeys.map(key=>[key,process.env[key]]));
+    let camoufoxLaunch;
+    try {
+      for (const key of launchEnvKeys) process.env[key] = 'fixture';
+      camoufoxLaunch = await camoufoxLauncher.start(camoufox.id);
+    } finally {
+      for (const [key,value] of oldEnvironment) {
+        if (value === undefined) delete process.env[key];
+        else process.env[key] = value;
+      }
+    }
+    assert.equal(camoufoxLaunch.nativeBrowser,'camoufox');
+    assert.equal(camoufoxLaunch.engineType,'camoufox');
+    assert.equal(camoufoxLaunch.port,null);
+    assert.equal(camoufoxLauncher.listActive()[0].provider,'camoufox');
+    const camoufoxFolder = path.join(root,'camoufox-profiles',camoufox.id);
+    assert.equal(calls[3].file,camoufoxBinary);
+    assert.deepEqual(calls[3].args,
+      ['-no-remote','-wait-for-browser','-profile',camoufoxFolder,'-url',new URL(control.startUrl).href]);
+    for (const key of launchEnvKeys) assert.equal(calls[3].options.env[key],undefined);
+    const camoufoxPrefs = fs.readFileSync(path.join(camoufoxFolder,'user.js'),'utf8');
+    assert.match(camoufoxPrefs,/user_pref\("network.proxy.type", 0\)/);
+    assert.match(camoufoxPrefs,/user_pref\("permissions.default.geo", 2\)/);
+    assert.match(camoufoxPrefs,/user_pref\("gfx\.webrender\.software", true\)/);
+    assert.match(camoufoxPrefs,/user_pref\("layers\.gpu-process\.enabled", false\)/);
+    assert(!camoufoxPrefs.includes('LHM_MANAGED_IDENTITY'));
+    assert.equal(camoufoxLauncher.stop(camoufox.id).success,true);
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(camoufoxLauncher.isBusy(camoufox.id),false);
+    assert(!fs.existsSync(path.join(root,'gecko-profiles',camoufox.id)));
+
     assert(!require.cache[require.resolve('../src/engine/extensionGenerator')]);
     assert(!require.cache[require.resolve('../src/engine/adapters/CamoufoxAdapter')]);
     assert(!require.cache[require.resolve('../src/engine/NetworkSafetyCheck')]);

@@ -19,7 +19,11 @@ class PinnedCamoufoxManager{
   this.base=base;this.root=path.join(base,'camoufox');this.running=false;this.scriptPath=scriptPath;
   this.cached={available:false,valid:false,reason:'Engine chưa được kiểm tra'};this.pendingVerification=null;
  }
- verify(){return verifyPinnedTree(this.root,manifest,PIN)}
+ verify(){
+  const directory=fs.lstatSync(this.base);
+  if(!directory.isDirectory()||directory.isSymbolicLink())throw Error('Engine base must be a real directory');
+  return verifyPinnedTree(this.root,manifest,PIN);
+ }
  status(){
   return {...this.cached};
  }

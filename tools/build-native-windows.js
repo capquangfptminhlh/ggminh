@@ -46,6 +46,7 @@ const NATIVE_FILES = [
 const UNPACKED_FILES = [
   'src/engine/jobSupervisorBridge.js',
   'src/engine/windowsJobSupervisor.ps1',
+  'tools/extract-signed-engine.ps1',
 ];
 const SHARED_FILES = [
   'src/db/store.js',
@@ -54,6 +55,13 @@ const SHARED_FILES = [
   'src/engine/adapters/FirefoxAdapter.js',
   'src/engine/browserDiagnostics.js',
   'src/engine/browserLauncher.js',
+  'src/engine/bundledEngineManager.js',
+  'src/engine/camoufox-pinned-manifest.json',
+  'src/engine/camoufoxPinnedInstall.js',
+  'src/engine/camoufoxPinnedManager.js',
+  'src/engine/camoufoxPinnedTree.js',
+  'src/engine/camoufoxPinnedWorker.js',
+  'src/engine/camoufoxPinnedZip.js',
   'src/engine/downloadDirectory.js',
   'src/engine/geckoProxy.js',
   'src/engine/jobCompletionEvidence.js',
@@ -62,6 +70,7 @@ const SHARED_FILES = [
   'src/engine/processStopper.js',
   'src/engine/profileProcessLock.js',
   'src/engine/proxyLaunchPreflight.js',
+  'src/engine/runtimeRegistry.js',
   'src/engine/sitePermissionDefaults.js',
   'src/health/proxyValidation.js',
   'src/licensing/enforcement.js',
@@ -298,6 +307,7 @@ function checkStagedDependencies(stage) {
     "const path = require('node:path');",
     "const root = require('node:fs').realpathSync(process.cwd());",
     "require('./src/native/service.js');",
+    "require('./src/engine/camoufoxPinnedManager.js');",
     "for (const file of Object.keys(require.cache)) {",
     "  const relative = path.relative(root, file);",
     "  if (relative.startsWith('..') || path.isAbsolute(relative))",

@@ -543,6 +543,8 @@ input[readonly], select:disabled { background: var(--canvas); color: var(--muted
   border-top: 1px solid var(--border);
   font-size: .9rem;
 }
+.engine-install { padding: 0 var(--panel-padding) var(--panel-padding); }
+.engine-install .feedback:not(:empty) { margin-bottom: 0; }
 
 .proxy-panel { grid-column: 1 / -1; }
 .proxy-panel .panel-header { padding-bottom: 14px; }

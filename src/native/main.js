@@ -6,6 +6,8 @@ const {pathToFileURL} = require('node:url');
 const {app, BrowserWindow, clipboard, dialog, ipcMain} = require('electron');
 const {createNativeService, validateEdition} = require('./service');
 const {createNativeProxyCheck} = require('./proxyCheck');
+const {PinnedCamoufoxManager} = require('../engine/camoufoxPinnedManager');
+const {ensureIsolatedDirectory} = require('../privacy/isolation');
 const edition = require('./edition.json');
 
 validateEdition(edition);
@@ -40,9 +42,21 @@ if (!app.requestSingleInstanceLock()) {
 }
 
 async function start() {
+  const storageDir = path.join(app.getPath('userData'),'storage');
+  const localAppData = process.env.LOCALAPPDATA;
+  // The tested Camoufox build failed to start its GPU process from the longer
+  // Roaming data path on Windows. Keep engine files under a short local path.
+  const camoufoxBase = localAppData && path.isAbsolute(localAppData) ?
+    path.join(localAppData,'LHM',edition.mode === 'qa' ? 'cf-d902390-qa' : 'cf-d902390') : null;
+  const runtimeRoot = app.isPackaged ? path.join(process.resourcesPath,'app.asar.unpacked') :
+    path.join(__dirname,'..','..');
+  const camoufox = process.platform === 'win32' && process.arch === 'x64' && camoufoxBase ?
+    new PinnedCamoufoxManager(camoufoxBase,{scriptPath:path.join(runtimeRoot,'tools','extract-signed-engine.ps1')}) :
+    null;
   const service = createNativeService({
-    storageDir:path.join(app.getPath('userData'),'storage'),
+    storageDir,
     edition,
+    camoufox,
     readBrowserIcon:async executable => {
       const image = await app.getFileIcon(executable,{size:'normal'});
       return image.isEmpty() ? null : image.toPNG();
@@ -59,11 +73,52 @@ async function start() {
 
   let closeNotice;
   window.on('close', event => {
-    if (service.canClose()) return;
+    if (service.canClose() && !camoufox?.running) return;
     event.preventDefault();
-    closeNotice ??= dialog.showMessageBox(window, {type:'info', message:'Hãy đóng các hồ sơ trước khi thoát LHM.'})
+    const message = camoufox?.running ? 'Hãy chờ Camoufox nhập xong trước khi thoát LHM.' :
+      'Hãy đóng các hồ sơ trước khi thoát LHM.';
+    closeNotice ??= dialog.showMessageBox(window, {type:'info', message})
       .finally(() => {closeNotice = null;});
   });
+  let camoufoxPickerOpen = false;
+  async function importCamoufox() {
+    if (!camoufox) throw Error('Gói Camoufox này hỗ trợ Windows x64.');
+    if (camoufoxPickerOpen || camoufox.running) throw Error('Đang nhập Camoufox.');
+    if (!service.canChangeCamoufox()) throw Error('Hãy đóng hồ sơ Camoufox và chờ xác minh xong trước khi nhập.');
+
+    camoufoxPickerOpen = true;
+    try {
+      const selection = await dialog.showOpenDialog(window, {
+        title:'Chọn gói Camoufox đã xác minh',
+        properties:['openFile'],
+        filters:[{name:'Gói Camoufox ZIP', extensions:['zip']}]
+      }).catch(() => { throw Error('Không thể mở hộp thoại chọn gói Camoufox.'); });
+      if (selection.canceled || selection.filePaths.length !== 1) return {canceled:true};
+      if (!service.canChangeCamoufox()) throw Error('Hãy đóng hồ sơ Camoufox và chờ xác minh xong trước khi nhập.');
+      let engineExists;
+      try {
+        ensureIsolatedDirectory(localAppData,camoufoxBase);
+        engineExists = camoufox.hasExisting();
+      } catch {
+        throw Error('Không thể chuẩn bị thư mục cài Camoufox.');
+      }
+      if (engineExists) throw Error('Đã có thư mục engine Camoufox. LHM giữ nguyên bản đã nhập.');
+      try {
+        const {version,fileCount} = await camoufox.importZipAsync(selection.filePaths[0]);
+        return {installed:true,version,fileCount};
+      } catch (error) {
+        if (['Invalid ZIP archive size or path','ZIP hash mismatch'].includes(error.message)) {
+          throw Error('Gói ZIP Camoufox không khớp bản đã xác minh.');
+        }
+        if (error.message === 'Không đủ dung lượng để giải nén Camoufox') {
+          throw Error('Không đủ dung lượng để giải nén Camoufox.');
+        }
+        throw Error('Không thể nhập Camoufox. Hãy kiểm tra gói ZIP và quyền lưu trữ rồi thử lại.');
+      }
+    } finally {
+      camoufoxPickerOpen = false;
+    }
+  }
   let profileConfirmationOpen = false;
   async function confirmProfileChange(message, detail, label, change) {
     if (profileConfirmationOpen) return {canceled:true};
@@ -80,6 +135,7 @@ async function start() {
   const handlers = {
     snapshot:service.snapshotWithIcons,
     'inspect-profile':service.inspectProfile,
+    'import-camoufox':importCamoufox,
     'check-proxy':createNativeProxyCheck(),
     'list-profile-backups':service.listProfileBackups,
     'create-profile-backup':service.createProfileBackup,
@@ -112,6 +168,13 @@ async function start() {
           !rendererLocations.has(event.senderFrame.url)) throw Error('Yêu cầu không đến từ cửa sổ LHM.');
       return handle(...args);
     });
+  }
+  if (camoufox) {
+    try {
+      if (camoufox.hasExisting()) void camoufox.refreshAsync();
+    } catch {
+      // Leave Camoufox unavailable if the installation directory is blocked.
+    }
   }
   await window.loadFile(rendererFile);
 }

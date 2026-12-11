@@ -7,11 +7,12 @@ const SUPPORTED=Object.freeze(['chromium','firefox','camoufox']);
 const NATIVE_BROWSERS=Object.freeze({
  chrome:Object.freeze({engine:'chromium',engineType:'chromium',executable:'chrome.exe',name:'Google Chrome'}),
  edge:Object.freeze({engine:'chromium',engineType:'chromium',executable:'msedge.exe',name:'Microsoft Edge'}),
- firefox:Object.freeze({engine:'gecko',engineType:'firefox',executable:'firefox.exe',name:'Mozilla Firefox'})
+ firefox:Object.freeze({engine:'gecko',engineType:'firefox',executable:'firefox.exe',name:'Mozilla Firefox'}),
+ camoufox:Object.freeze({engine:'gecko',engineType:'camoufox',executable:'camoufox.exe',name:'Camoufox'})
 });
 function nativeBrowserSpec(browser){
  if(typeof browser!=='string'||!Object.hasOwn(NATIVE_BROWSERS,browser))
-  throw Error('Select an installed browser: Chrome, Edge or Firefox.');
+  throw Error('Select a supported browser.');
  return NATIVE_BROWSERS[browser];
 }
 function resolveNativeEngineType(profile){
@@ -45,7 +46,9 @@ class EngineFactory{
    chromium:new ChromiumAdapter(launcher),
    firefox:new FirefoxAdapter(launcher)
   };
-  if(!this.nativeOnly){
+  if(this.nativeOnly){
+   this.adapters.camoufox=this.adapters.firefox;
+  }else{
    const CamoufoxAdapter=require('./adapters/CamoufoxAdapter');
    this.adapters.camoufox=new CamoufoxAdapter(launcher);
   }
@@ -57,7 +60,7 @@ class EngineFactory{
  async launchProfile(profile,{customUrl}={}){
   const {engineType,adapter}=this.select(profile,
    this.adapters.chromium.launcher.store.getSettings());
-  if(engineType==='camoufox'){
+  if(engineType==='camoufox'&&!this.nativeOnly){
    if(profile.blockSitePermissions===true)
     throw Error('Camoufox chưa hỗ trợ chặn mặc định quyền website. Chọn Chromium hoặc Firefox để mở với tùy chọn này.');
    const launcher=this.adapters.camoufox.launcher;

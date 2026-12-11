@@ -19,13 +19,13 @@ function setup(t) {
     assert.equal(path.dirname(fs.realpathSync(root)),temp);
     fs.rmSync(root,{recursive:true,force:true});
   });
-  const store = new Store(root);
+  const store = new Store(root,{nativeCamoufox:true});
   const busy = new Set();
   const launcher = {isBusy: id => busy.has(id)};
   const backups = new NativeProfileBackups(store,launcher,installationId);
-  const makeProfile = browser => store.saveProfile({name:browser,nativeBrowser:browser,
-    engine:browser==='firefox'?'gecko':'chromium',engine_type:browser==='firefox'?'firefox':'chromium'}).id;
-  const browserDir = (id,browser) => path.join(root,browser==='firefox'?'gecko-profiles':'profiles',id);
+  const makeProfile = browser => store.saveProfile({name:browser,nativeBrowser:browser}).id;
+  const browserDirs = {chrome:'profiles',edge:'profiles',firefox:'gecko-profiles',camoufox:'camoufox-profiles'};
+  const browserDir = (id,browser) => path.join(root,browserDirs[browser],id);
   const write = (base,relative,value) => {
     const file = path.join(base,relative);
     fs.mkdirSync(path.dirname(file),{recursive:true});
@@ -38,14 +38,15 @@ function setup(t) {
 
 test('encrypted backups restore only allowlisted data of the same closed browser profile', t => {
   const f = setup(t);
-  for (const browser of ['chrome','edge','firefox']) {
+  for (const browser of ['chrome','edge','firefox','camoufox']) {
     const id = f.makeProfile(browser);
     const otherId = f.makeProfile(browser);
     const root = f.browserDir(id,browser);
     const otherRoot = f.browserDir(otherId,browser);
-    const cookie = browser==='firefox'?'cookies.sqlite':chromeCookie;
-    const siteStorage = browser==='firefox'?'storage/default/demo/idb/data':'Default/IndexedDB/demo/data';
-    const excluded = browser==='firefox'?'logins.json':'Default/Login Data';
+    const gecko = browser==='firefox'||browser==='camoufox';
+    const cookie = gecko?'cookies.sqlite':chromeCookie;
+    const siteStorage = gecko?'storage/default/demo/idb/data':'Default/IndexedDB/demo/data';
+    const excluded = gecko?'logins.json':'Default/Login Data';
     f.write(root,cookie,'cookie-before');
     f.write(root,siteStorage,'site-before');
     f.write(root,excluded,'keep-credentials');

@@ -5,6 +5,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const {assertProfileId, isolatedPaths, rejectSymlinks, ensureIsolatedDirectory} = require('../privacy/isolation');
 const {safePath, decode, envelopeFor} = require('../ops/sessionSnapshots');
+const {resolveNativeEngineType} = require('../engine/EngineFactory');
 
 const MAX_BYTES = 32 * 1024 * 1024;
 const MAX_FILES = 1200;
@@ -24,7 +25,6 @@ const firefoxSlots = [
   ...sqliteFiles('cookies.sqlite'), ...sqliteFiles('webappsstore.sqlite'), ...sqliteFiles('storage.sqlite'),
   ...sqliteFiles('storage/ls-archive.sqlite'), ['storage/default', true], ['storage/permanent', true],
 ];
-const slotsByBrowser = {chrome: chromiumSlots, edge: chromiumSlots, firefox: firefoxSlots};
 
 function regularStat(file, allowArchiveLinks = false) {
   let info;
@@ -192,17 +192,16 @@ class NativeProfileBackups {
       if (this.launcher.isBusy(id)) throw Error('Hãy đóng hồ sơ trước khi sao lưu hoặc khôi phục.');
       this.store.assertCurrent();
       const profile = this.store.getProfile(id);
-      const browser = profile?.nativeBrowser;
-      if (!Object.hasOwn(slotsByBrowser,browser)) throw Error('Hồ sơ trình duyệt không hợp lệ.');
+      const engineType = resolveNativeEngineType(profile);
       const sameId = other => other.id.toLowerCase() === id.toLowerCase();
       if (this.store.getProfiles().filter(sameId).length !== 1 || this.store.getTrashedProfiles().some(sameId)) {
         throw Error('Mã hồ sơ trùng trong kho lưu trữ.');
       }
-      const engine = browser==='firefox'?'gecko':'chromium';
+      const engine = engineType==='firefox'?'gecko':engineType;
       const {profileDir} = isolatedPaths(this.store.baseDir,id,engine);
       rejectSymlinks(this.store.baseDir,profileDir);
-      return action({...this.paths(id),profileDir,engine,slots:slotsByBrowser[browser],
-        binding:['native',this.installationId,browser,id].join(':')});
+      return action({...this.paths(id),profileDir,engine,slots:engine==='chromium'?chromiumSlots:firefoxSlots,
+        binding:['native',this.installationId,profile.nativeBrowser,id].join(':')});
     });
   }
 

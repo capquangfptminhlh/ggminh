@@ -4,7 +4,7 @@ const path = require('path');
 const net = require('net');
 const { createLaunchArgs, safeWebUrls } = require('./launchArgs');
 const { isolatedPaths, ensureIsolatedDirectory } = require('../privacy/isolation');
-const { updateGeckoProxy, applyGeckoIdentityPrefs } = require('./geckoProxy');
+const { updateGeckoProxy, applyGeckoIdentityPrefs, writeManagedUserJsBlock } = require('./geckoProxy');
 const { stopBrowserProcess } = require('./processStopper');
 const { applyChromiumDownloadDir, applyGeckoDownloadDir } = require('./downloadDirectory');
 const { applyGeckoSitePermissionDefaults } = require('./sitePermissionDefaults');
@@ -20,7 +20,7 @@ function startupUrls(profile,customUrl,nativeOnly=false){
 }
 
 function validateNativeLaunch(profile){
- resolveNativeEngineType(profile);
+ const engineType=resolveNativeEngineType(profile);
  const fingerprint=profile.fingerprint;
  if(fingerprint!==undefined&&(!fingerprint||fingerprint.mode!=='native'||Object.keys(fingerprint).length!==1))
   throw Error('Native browser profiles use the browser’s default identity settings.');
@@ -31,15 +31,17 @@ function validateNativeLaunch(profile){
   throw Error('Native browser profiles require a direct connection without a proxy.');
  if(profile.blockSitePermissions!==undefined&&typeof profile.blockSitePermissions!=='boolean')
   throw Error('Invalid site permission setting.');
+ return engineType;
 }
 
 class BrowserLauncher {
   constructor(store, { spawnProcess = spawn, proxyVault = null, extensionManager = null,
     stopProcess = stopBrowserProcess, downloadsRoot = null, peerGuardFactory,
-    resourceGuard = null, proxyProbe, profileLockOptions = {}, nativeOnly = false,
+    resourceGuard = null, proxyProbe, profileLockOptions = {}, nativeOnly = false, nativeCamoufox = null,
     completionVerifier = proc => isJobSupervisor(proc) && proc.jobComplete === true } = {}) {
     this.store = store;
     this.nativeOnly = nativeOnly === true;
+    this.nativeCamoufox = nativeCamoufox;
     this.proxyVault = proxyVault;
     this.extensionManager = extensionManager;
     this.spawnProcess = spawnProcess===spawn && process.platform==='win32' ? spawnJobSupervisor : spawnProcess;
@@ -100,6 +102,14 @@ class BrowserLauncher {
 
   findNativeBrowserBinary(browser) {
     const spec = nativeBrowserSpec(browser);
+    if (browser === 'camoufox') {
+      if (!this.nativeOnly || !this.nativeCamoufox) throw Error('Camoufox chưa sẵn sàng.');
+      const executable = this.nativeCamoufox.resolve(browser);
+      if (typeof executable !== 'string' || !path.isAbsolute(executable) ||
+          path.basename(executable).toLowerCase() !== spec.executable ||
+          !fs.lstatSync(executable).isFile()) throw Error('Tệp chạy Camoufox không hợp lệ.');
+      return executable;
+    }
     const {candidates} = optionsFor().find(option => option.id === browser);
     for (const candidate of candidates) {
       if(!candidate||!path.isAbsolute(candidate)||isWindowsAppsPath(candidate)||
@@ -258,8 +268,9 @@ class BrowserLauncher {
   async _launchInstalled(profile,customUrl,engine){
     if(!['chromium','gecko'].includes(engine))
       throw Error('Installed runtime cannot handle this engine');
+    let engineType = engine === 'gecko' ? 'firefox' : 'chromium';
     if(this.nativeOnly){
-      validateNativeLaunch(profile);
+      engineType = validateNativeLaunch(profile);
       if(profile.engine!==engine)throw Error('Profile browser and engine do not match.');
     }
     const browserBin = this.nativeOnly
@@ -286,7 +297,7 @@ class BrowserLauncher {
 
     // Gecko and Chromium must never share browser profile files.
     // Preserve the original Chromium location for existing customers.
-    const paths = isolatedPaths(this.baseDataDir, profile.id, engine);
+    const paths = isolatedPaths(this.baseDataDir, profile.id, engineType === 'camoufox' ? engineType : engine);
     const profileDir = ensureIsolatedDirectory(this.baseDataDir, paths.profileDir);
 
     // Apply Gecko proxy preferences after the credential gateway is ready.
@@ -329,6 +340,17 @@ class BrowserLauncher {
       if (!this.nativeOnly) applyGeckoIdentityPrefs(profileDir, profile);
       applyGeckoDownloadDir(profileDir, this.downloadsRoot, profile.id);
       applyGeckoSitePermissionDefaults(profileDir, profile.blockSitePermissions);
+      if (engineType === 'camoufox') {
+        // This Camoufox build can leave an empty window when D3D11 initialization fails.
+        const renderingPrefs = [
+          'user_pref("layers.acceleration.disabled", true);',
+          'user_pref("layers.gpu-process.enabled", false);',
+          'user_pref("gfx.webrender.software", true);',
+          'user_pref("gfx.webrender.compositor", false);'
+        ];
+        writeManagedUserJsBlock(profileDir, '// LHM_MANAGED_CAMOUFOX_RENDER_BEGIN',
+          '// LHM_MANAGED_CAMOUFOX_RENDER_END', renderingPrefs.join('\n'), 'Camoufox graphics');
+      }
     } else {
       applyChromiumDownloadDir(profileDir, this.downloadsRoot, profile.id, {
         blockSitePermissions: profile.blockSitePermissions
@@ -340,7 +362,8 @@ class BrowserLauncher {
     const localExtensions=!this.nativeOnly && engine==='chromium' && this.extensionManager
       ? this.extensionManager.getEnabledPaths(profile.id) : [];
     const args = createLaunchArgs({
-      engine, profileDir, urls: startUrls, fingerprint: profile.fingerprint || {},
+      engine: engineType === 'camoufox' ? engineType : engine,
+      profileDir, urls: startUrls, fingerprint: profile.fingerprint || {},
       proxy: effectiveProxy, extensionDir: extDir, extensionDirs:localExtensions, port,
       nativeOnly:this.nativeOnly
     });
@@ -359,11 +382,14 @@ class BrowserLauncher {
     if (typeof rawTz === 'string' && rawTz.length > 0 && rawTz.length <= 80) {
       try { new Intl.DateTimeFormat('en-US', { timeZone: rawTz }); validTz = rawTz; } catch (_) {}
     }
+    const env = engineType === 'camoufox'
+      ? Object.fromEntries(Object.entries(process.env).filter(([key]) => !/^(CAMOU_(?:CONFIG|PREFS)(?:_|$)|PW_PIPE_)/i.test(key)))
+      : validTz ? {...process.env,TZ:validTz} : undefined;
     proc = this.spawnProcess(browserBin, args, {
       detached: false,
       stdio: 'ignore',
       jobEvidence:{jobName:profileLock.jobName,token:profileLock.token,path:profileLock.evidencePath},
-      ...(validTz ? { env: { ...process.env, TZ: validTz } } : {})
+      ...(env ? {env} : {})
     });
     // Attach lifecycle handlers before awaiting spawn. A process can exit
     // between its spawn event and the continuation of an async function.
@@ -423,7 +449,7 @@ class BrowserLauncher {
 
     const instanceInfo = {
       profileId: profile.id, engine, name: profile.name,
-      engineType:engine==='gecko'?'firefox':'chromium',
+      engineType,
       ...(this.nativeOnly?{nativeBrowser:profile.nativeBrowser}:{}),
       port, pid: proc.pid, startedAt: new Date().toISOString(), wsEndpoint: null
     };
@@ -505,7 +531,7 @@ class BrowserLauncher {
       list.push({
         profileId: id,
         engine: info.engine || 'chromium',
-        provider:info.provider||(info.engine==='gecko'?'firefox':'chromium'),
+        provider:info.provider||info.engineType||(info.engine==='gecko'?'firefox':'chromium'),
         engineType:info.engineType||resolveEngineType(info,this.store.getSettings()),
         ...(this.nativeOnly?{nativeBrowser:info.nativeBrowser}:{}),
         name: info.name,

@@ -6,7 +6,7 @@ const path = require('node:path');
 const Store = require('../db/store');
 const BrowserLauncher = require('../engine/browserLauncher');
 const {safeWebUrl} = require('../engine/launchArgs');
-const {resolveNativeEngineType} = require('../engine/EngineFactory');
+const {nativeBrowserSpec, resolveNativeEngineType} = require('../engine/EngineFactory');
 const {assertProfileId, isolatedPaths, rejectSymlinks} = require('../privacy/isolation');
 const {LicenseManager, verifyLicense} = require('../licensing/manager');
 const {LicensePolicy} = require('../licensing/enforcement');
@@ -107,20 +107,26 @@ function profileOrganization(input) {
   return fields;
 }
 
-function createNativeService({storageDir, edition, clock = Date.now, readBrowserIcon,
+function createNativeService({storageDir, edition, clock = Date.now, readBrowserIcon, camoufox,
   launcherFactory = (store, options) => new BrowserLauncher(store, options)} = {}) {
   const publicKey = validateEdition(edition);
   const manager = new LicenseManager(storageDir, {publicKey,clock});
   const policy = new OfflineLicensePolicy(storageDir, manager, {clock});
-  const store = new Store(storageDir);
+  const store = new Store(storageDir, {nativeCamoufox: Boolean(camoufox)});
   store.purgeExpiredTrashedProfiles(clock());
-  const launcher = launcherFactory(store, {nativeOnly:true});
+  const launcher = launcherFactory(store, {nativeOnly:true, nativeCamoufox:camoufox});
   store.licensePolicy = policy;
   launcher.licensePolicy = policy;
   const backups = new NativeProfileBackups(store, launcher, manager.installationId);
   const activity = createNativeActivity(storageDir,clock);
   const failedStarts = new Map();
   const icons = new Map();
+  let camoufoxStarts = 0;
+
+  function camoufoxAvailable() {
+    const state = camoufox?.status();
+    return state?.available === true && state.valid === true;
+  }
 
   function licenseView() {
     const status = policy.status();
@@ -151,7 +157,7 @@ function createNativeService({storageDir, edition, clock = Date.now, readBrowser
       if (collision) throw Error('Mã hồ sơ trùng trong kho lưu trữ.');
       initialized = storageEntry(storageDir,profileDir,true);
       checks.push({id:'separate-profile-directory',ok:true});
-      for (const [relative,directory] of storageChecks[engine]) {
+      for (const [relative,directory] of storageChecks[engine === 'camoufox' ? 'firefox' : engine]) {
         if (initialized) storageEntry(storageDir,path.join(profileDir,relative),directory);
       }
       checks.push({id:'storage-paths',ok:true});
@@ -176,7 +182,8 @@ function createNativeService({storageDir, edition, clock = Date.now, readBrowser
       trash:recoverableProfiles(clock()).map(profile => ({...profileView(profile), expiresAt:profile.expiresAt})),
       active:launcher.listActive().map(({profileId,stopping,slowClosing,waitingForDialog}) =>
         ({profileId,stopping,slowClosing,waitingForDialog})),
-      engines, license:licenseView(), ...activity.view()};
+      engines:camoufox ? [...engines,{id:'camoufox',available:camoufoxAvailable()}] : engines,
+      license:licenseView(), ...activity.view()};
   }
 
   function getIcon(id, executable) {
@@ -257,18 +264,21 @@ function createNativeService({storageDir, edition, clock = Date.now, readBrowser
           typeof input.name !== 'string' || !input.name.trim() || input.name.length > 160) {
         throw Error('Thông tin hồ sơ không hợp lệ.');
       }
-      if (!browsers.includes(input.nativeBrowser)) throw Error('Chọn trình duyệt Chrome, Edge hoặc Firefox.');
+      const isCamoufox = input.nativeBrowser === 'camoufox';
+      if (!browsers.includes(input.nativeBrowser) && !(isCamoufox && camoufox))
+        throw Error('Trình duyệt này chưa được hỗ trợ.');
       const fields = profileOrganization(input);
-      const firefox = input.nativeBrowser === 'firefox';
       const previous = input.id === undefined ? null : profileView(existingProfile(input.id));
       if (previous && previous.nativeBrowser !== input.nativeBrowser) {
         throw Error('Hãy tạo hồ sơ mới để đổi trình duyệt.');
       }
+      if (isCamoufox && !previous && !camoufoxAvailable()) throw Error('Hãy nhập engine Camoufox trước khi tạo hồ sơ.');
+      const spec = nativeBrowserSpec(input.nativeBrowser);
       let startUrl;
       try { startUrl = safeWebUrl(input.startUrl); }
       catch { throw Error('Trang khởi động phải là địa chỉ HTTP hoặc HTTPS hợp lệ.'); }
       const saved = profileView(store.saveProfile({...input,...fields,startUrl,
-        engine:firefox?'gecko':'chromium', engine_type:firefox?'firefox':'chromium',
+        engine:spec.engine, engine_type:spec.engineType,
         fingerprint:{mode:'native'}, proxy:{type:'direct'}}));
       if (!previous) activity.record('profile-created',saved);
       else if (Object.keys(saved).some(key => key !== 'updatedAt' && saved[key] !== previous[key]))
@@ -278,9 +288,16 @@ function createNativeService({storageDir, edition, clock = Date.now, readBrowser
     async startProfile(id) {
       const profile = existingProfile(id);
       policy.require('profiles');
+      const isCamoufox = profile.nativeBrowser === 'camoufox';
+      if (isCamoufox) camoufoxStarts += 1;
       try {
         backups.recover(id);
         if (inspectProfile(id).state === 'blocked') throw Error('Kiểm tra lưu trữ chưa đạt. Giữ hồ sơ đóng và kiểm tra thư mục dữ liệu.');
+        if (isCamoufox) {
+          const state = camoufox ? await camoufox.refreshAsync().catch(() => null) : null;
+          if (state?.valid !== true || !camoufoxAvailable())
+            throw Error('Engine Camoufox chưa sẵn sàng. Kiểm tra mục Trình duyệt.');
+        }
         const started = await launcher.start(id);
         failedStarts.delete(id);
         if (!started.alreadyRunning) activity.record('profile-opened',profile);
@@ -291,6 +308,8 @@ function createNativeService({storageDir, edition, clock = Date.now, readBrowser
         failedStarts.set(id,[...recent,now].slice(-3));
         if (recent.length < 2) throw error;
         throw Error('Mở hồ sơ thất bại ít nhất 3 lần trong một phút. Hãy kiểm tra lỗi trước khi thử lại. '+error.message);
+      } finally {
+        if (isCamoufox) camoufoxStarts -= 1;
       }
     },
     stopProfile(id) {
@@ -338,7 +357,11 @@ function createNativeService({storageDir, edition, clock = Date.now, readBrowser
       catch { throw Error('Không thể kích hoạt. Kiểm tra thời hạn giấy phép và ngày giờ trên máy.'); }
       return licenseView();
     },
-    canClose() { return launcher.listActive().length === 0 && !launcher.pendingStarts?.size; }
+    canChangeCamoufox() {
+      return camoufoxStarts === 0 && !store.getProfiles().some(profile =>
+        profile.nativeBrowser === 'camoufox' && launcher.isBusy(profile.id));
+    },
+    canClose() { return camoufoxStarts === 0 && launcher.listActive().length === 0 && !launcher.pendingStarts?.size; }
   };
 }
 

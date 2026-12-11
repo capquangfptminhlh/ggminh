@@ -2,7 +2,14 @@
 
 const api = window.lhm;
 const byId = id => document.getElementById(id);
-const browserNames = Object.freeze({ chrome: 'Google Chrome', edge: 'Microsoft Edge', firefox: 'Mozilla Firefox' });
+const browserNames = Object.freeze({
+  chrome: 'Google Chrome', edge: 'Microsoft Edge', firefox: 'Mozilla Firefox', camoufox: 'Camoufox'
+});
+const camoufoxOption = document.querySelector('#profileBrowser option[value="camoufox"]');
+const camoufoxState = byId('camoufoxState');
+const camoufoxInstall = byId('camoufoxInstall');
+const importCamoufox = byId('importCamoufox');
+let importingCamoufox = false;
 const dateFormatter = new Intl.DateTimeFormat('vi-VN', { dateStyle: 'medium' });
 const list = byId('profileList');
 const selectAllProfiles = byId('selectAllProfiles');
@@ -400,6 +407,7 @@ function browserMark(id, icon) {
   const mark = text('span', '', 'browser-mark');
   mark.dataset.browser = id;
   mark.setAttribute('aria-hidden', 'true');
+  if (id === 'camoufox') icon = 'assets/camoufox.png';
   if (icon) {
     const image = document.createElement('img');
     image.alt = '';
@@ -416,10 +424,10 @@ function browserMark(id, icon) {
 
 function renderEngines() {
   const engines = new Map(snapshot.engines.map(engine => [engine.id, engine]));
-  const ids = Object.keys(browserNames);
+  const ids = [...engines.keys()];
   const count = ids.filter(id => engines.get(id)?.available).length;
   byId('browserCount').textContent = count + ' / ' + ids.length;
-  byId('engineStatus').replaceChildren(...Object.entries(browserNames).map(([id, name]) => {
+  byId('engineStatus').replaceChildren(...Object.entries(browserNames).filter(([id]) => id !== 'camoufox').map(([id, name]) => {
     const engine = document.createElement('li');
     const details = engines.get(id);
     const installed = details?.available === true;
@@ -430,7 +438,34 @@ function renderEngines() {
     engine.append(label, status);
     return engine;
   }));
+  const camoufox = engines.get('camoufox');
+  const available = camoufox?.available === true;
+  camoufoxState.textContent = available ? 'Có sẵn' : camoufox ? 'Chưa nhập engine' : 'Chưa hỗ trợ';
+  camoufoxState.dataset.ready = String(available);
+  camoufoxOption.disabled = !available;
+  camoufoxInstall.hidden = !camoufox;
+  importCamoufox.disabled = importingCamoufox || available;
 }
+
+importCamoufox.addEventListener('click', async () => {
+  if (importingCamoufox) return;
+  const resultFeedback = byId('camoufoxFeedback');
+  importingCamoufox = true;
+  importCamoufox.disabled = true;
+  camoufoxInstall.setAttribute('aria-busy', 'true');
+  feedback(resultFeedback, 'Chọn gói ZIP Camoufox đã xác minh.');
+  try {
+    const result = await api.importCamoufox();
+    feedback(resultFeedback, result.installed ? 'Đã nhập Camoufox ' + result.version + '.' : '');
+    if (result.installed) await refreshAfterAction();
+  } catch (error) {
+    feedback(resultFeedback, errorMessage(error, 'Không thể nhập gói Camoufox.'), true);
+  } finally {
+    importingCamoufox = false;
+    camoufoxInstall.removeAttribute('aria-busy');
+    if (snapshot) renderEngines();
+  }
+});
 
 function refreshSnapshot() {
   if (snapshotRequest) return snapshotRequest;

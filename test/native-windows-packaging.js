@@ -68,6 +68,15 @@ try {
     assert(!fs.existsSync(path.join(stage, file)), file);
   }
   assert.deepEqual(expected.unpacked, UNPACKED_FILES);
+  assert(expected.unpacked.includes('tools/extract-signed-engine.ps1'));
+  for (const module of [
+    'camoufoxPinnedManager.js', 'camoufoxPinnedTree.js', 'camoufoxPinnedInstall.js',
+    'camoufoxPinnedZip.js', 'camoufoxPinnedWorker.js',
+    'camoufox-pinned-manifest.json', 'bundledEngineManager.js', 'runtimeRegistry.js',
+  ]) {
+    assert(expected.files.includes('src/engine/' + module), module);
+  }
+  assert(!expected.files.includes('src/engine/adapters/CamoufoxAdapter.js'));
 
   const runtimeInput = path.join(root, 'previous-preview');
   put(runtimeInput, 'version', ELECTRON_VERSION + '\n');
