@@ -32,6 +32,9 @@ const NATIVE_FILES = [
   'src/native/adsProfiles.js',
   'src/native/profileBackups.js',
   'src/native/proxyCheck.js',
+  'src/native/sessionIsolation.js',
+  'src/native/isolationWorker.js',
+  'src/native/isolationProbe.js',
   'src/native/ui/index.html',
   'src/native/ui/renderer.js',
   'src/native/ui/style.css',
@@ -183,6 +186,27 @@ function readSource(root, relative) {
   return fs.readFileSync(file);
 }
 
+// Only the in-process Firefox driver and its notices are required. Keep the
+// CLI, browser downloads, optional codecs and package managers out of the app.
+const PLAYWRIGHT_FILES = Object.freeze([
+  'package.json', 'browsers.json', 'index.js', 'lib/bootstrap.js',
+  'lib/coreBundle.js', 'lib/utilsBundle.js', 'lib/utilsBundle.js.LICENSE',
+  'lib/webp_codec.LICENSE', 'LICENSE', 'NOTICE', 'ThirdPartyNotices.txt'
+].sort());
+const PLAYWRIGHT_PIN = 'b215448fb7c7f80cdcfd56ecfffc28244c6feef08be3d2d6247d5735552dd34a';
+
+function stagePlaywright(root,stage) {
+  const payload = PLAYWRIGHT_FILES.map(name => [name, readSource(root, 'node_modules/playwright-core/' + name)]);
+  const hashes = payload.map(([name,bytes]) => name + '\0' + sha256(bytes) + '\n').join('');
+  if (sha256(hashes) !== PLAYWRIGHT_PIN)
+    throw Error('Unexpected Playwright Core runtime. Check the pinned 1.62.0 package.');
+  return payload.map(([name,bytes]) => {
+    const relative = 'vendor/playwright-core/' + name;
+    writeNew(path.join(stage,relative),bytes);
+    return relative;
+  });
+}
+
 function stageNativeApp(repositoryRoot, stage, edition) {
   const root = fs.realpathSync(repositoryRoot);
   const {version} = JSON.parse(readSource(root, 'package.json'));
@@ -193,8 +217,8 @@ function stageNativeApp(repositoryRoot, stage, edition) {
     author: 'LHM',
     main: 'src/native/main.js',
   };
-  const files = ['package.json', EDITION_FILE, ...NATIVE_FILES, ...SHARED_FILES].sort();
   fs.mkdirSync(stage);
+  const files = ['package.json', EDITION_FILE, ...NATIVE_FILES, ...SHARED_FILES, ...stagePlaywright(root,stage)].sort();
   for (const relative of [...NATIVE_FILES, ...SHARED_FILES]) {
     let contents = readSource(root, relative);
     if (relative === 'src/licensing/manager.js') {
@@ -309,6 +333,10 @@ function checkStagedDependencies(stage) {
     "const root = require('node:fs').realpathSync(process.cwd());",
     "require('./src/native/service.js');",
     "require('./src/engine/camoufoxPinnedManager.js');",
+    "require('./src/native/sessionIsolation.js');",
+    "require('./src/native/isolationProbe.js');",
+    "const driver = require('./vendor/playwright-core/index.js');",
+    "if(typeof driver.firefox.launchPersistentContext !== 'function') throw Error('Missing Firefox driver');",
     "for (const file of Object.keys(require.cache)) {",
     "  const relative = path.relative(root, file);",
     "  if (relative.startsWith('..') || path.isAbsolute(relative))",
@@ -409,6 +437,6 @@ if (require.main === module) main(process.argv.slice(2)).catch(error => {
 });
 
 module.exports = {
-  ELECTRON_VERSION, NATIVE_FILES, SHARED_FILES, UNPACKED_FILES, createEdition,
+  ELECTRON_VERSION, NATIVE_FILES, SHARED_FILES, UNPACKED_FILES, PLAYWRIGHT_FILES, createEdition,
   stageNativeApp, stageElectronRuntime, parseArguments, auditPackagedApp, checkStagedDependencies,
 };

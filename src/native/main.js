@@ -6,6 +6,7 @@ const {pathToFileURL} = require('node:url');
 const {app, BrowserWindow, clipboard, dialog, ipcMain, safeStorage} = require('electron');
 const {createNativeService, validateEdition} = require('./service');
 const {createNativeProxyCheck} = require('./proxyCheck');
+const {createSessionIsolation} = require('./sessionIsolation');
 const {PinnedCamoufoxManager} = require('../engine/camoufoxPinnedManager');
 const {ensureIsolatedDirectory} = require('../privacy/isolation');
 const edition = require('./edition.json');
@@ -73,17 +74,38 @@ async function start() {
   window.webContents.session.setPermissionRequestHandler((contents, permission, respond) => respond(false));
   window.webContents.session.setPermissionCheckHandler(() => false);
 
+  let camoufoxPickerOpen = false;
+  let closingAfterTest = false;
+  const isolation = createSessionIsolation({
+    manager:camoufox, packaged:app.isPackaged,
+    importing:() => camoufoxPickerOpen || closingAfterTest
+  });
   let closeNotice;
   window.on('close', event => {
-    if (service.canClose() && !camoufox?.running) return;
+    if (service.canClose() && !camoufox?.running) {
+      if (!isolation.busy()) return;
+      event.preventDefault();
+      if (!closingAfterTest) {
+        closingAfterTest = true;
+        isolation.cancel();
+        void isolation.finished().then(async result => {
+          if (result.cleanupFailed && !window.isDestroyed()) {
+            await dialog.showMessageBox(window,{type:'warning',message:result.reason}).catch(() => {});
+          }
+          closingAfterTest = false;
+          if (!window.isDestroyed()) window.close();
+        });
+      }
+      return;
+    }
     event.preventDefault();
     const message = camoufox?.running ? 'Hãy chờ Camoufox nhập xong trước khi thoát LHM.' :
       'Hãy đóng các hồ sơ trước khi thoát LHM.';
     closeNotice ??= dialog.showMessageBox(window, {type:'info', message})
       .finally(() => {closeNotice = null;});
   });
-  let camoufoxPickerOpen = false;
   async function importCamoufox() {
+    if (isolation.busy() || closingAfterTest) throw Error('Hãy chờ kiểm tra cách ly kết thúc.');
     if (!camoufox) throw Error('Gói Camoufox này hỗ trợ Windows x64.');
     if (camoufoxPickerOpen || camoufox.running) throw Error('Đang nhập Camoufox.');
     if (!service.canChangeCamoufox()) throw Error('Hãy đóng hồ sơ Camoufox và chờ xác minh xong trước khi nhập.');
@@ -139,6 +161,9 @@ async function start() {
     'inspect-profile':service.inspectProfile,
     'import-camoufox':importCamoufox,
     'check-proxy':createNativeProxyCheck(),
+    'run-isolation':isolation.run,
+    'cancel-isolation':isolation.cancel,
+    'isolation-status':isolation.status,
     'list-profile-backups':service.listProfileBackups,
     'create-profile-backup':service.createProfileBackup,
     'restore-profile-backup':(id, backupId, password) => confirmProfileChange(

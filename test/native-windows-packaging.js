@@ -7,7 +7,7 @@ const os = require('node:os');
 const path = require('node:path');
 const {
   createEdition, stageNativeApp, stageElectronRuntime, parseArguments,
-  NATIVE_FILES, SHARED_FILES, UNPACKED_FILES, ELECTRON_VERSION,
+  NATIVE_FILES, SHARED_FILES, UNPACKED_FILES, ELECTRON_VERSION, PLAYWRIGHT_FILES,
 } = require('../tools/build-native-windows');
 const {PUBLIC_KEY: PREVIEW_PUBLIC_KEY} = require('../src/licensing/manager');
 
@@ -51,6 +51,11 @@ try {
     'src/native/ui/extra.js','src/native/private.pem','src/native/edition.json',
   ]) put(repository, file, 'Excluded fixture\n');
 
+  for(const name of PLAYWRIGHT_FILES) {
+    const bytes = fs.readFileSync(path.resolve(__dirname,'../node_modules/playwright-core',name));
+    put(repository,'node_modules/playwright-core/'+name,bytes);
+  }
+  put(repository,'node_modules/playwright-core/cli.js','excluded');
   const stage = path.join(root, 'stage');
   const expected = stageNativeApp(repository, stage, qa);
   for (const file of [...NATIVE_FILES, ...SHARED_FILES]) {
@@ -68,6 +73,14 @@ try {
     assert(!fs.existsSync(path.join(stage, file)), file);
   }
   assert.deepEqual(expected.unpacked, UNPACKED_FILES);
+  assert(!fs.existsSync(path.join(stage,'vendor/playwright-core/cli.js')));
+  for(const name of PLAYWRIGHT_FILES) {
+    assert(expected.files.includes('vendor/playwright-core/'+name));
+    assert.deepEqual(fs.readFileSync(path.join(stage,'vendor/playwright-core',name)),
+      fs.readFileSync(path.join(repository,'node_modules/playwright-core',name)));
+  }
+  put(repository,'node_modules/playwright-core/index.js','modified');
+  assert.throws(() => stageNativeApp(repository,path.join(root,'modified-stage'),qa), /Playwright/);
   assert(expected.unpacked.includes('tools/extract-signed-engine.ps1'));
   for (const module of [
     'camoufoxPinnedManager.js', 'camoufoxPinnedTree.js', 'camoufoxPinnedInstall.js',

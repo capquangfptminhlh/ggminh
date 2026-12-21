@@ -467,6 +467,96 @@ function browserMark(id, icon) {
   return mark;
 }
 
+const runIsolation = byId('runIsolation');
+const cancelIsolation = byId('cancelIsolation');
+const isolationProgress = byId('isolationProgress');
+const isolationResult = byId('isolationResult');
+const isolationSteps = {
+  verify:'Đang xác minh Camoufox…', start:'Đang mở hai hồ sơ tạm…',
+  check:'Đang so sánh dữ liệu…', restart:'Đang mở lại hai hồ sơ tạm…',
+  cleanup:'Đang dọn dữ liệu thử…', done:'Đang tổng hợp kết quả…'
+};
+const isolationChecks = {
+  domCookie:'cookie của trang', httpCookie:'cookie HTTP',
+  localStorage:'localStorage', indexedDB:'IndexedDB'
+};
+const isolationAvailable = ['isolationStatus','runIsolation','cancelIsolation'].every(name => typeof api[name] === 'function');
+let isolationState = {status:'idle'};
+let isolationPending = '';
+let isolationTimer;
+let isolationRequest = 0;
+
+function renderIsolation() {
+  const state = isolationState;
+  const complete = state.completed === 7 && state.valuesChecked === 56 && !state.failedCheck;
+  const status = state.status === 'passed' && !complete ? 'error' : state.status;
+  const running = status === 'running';
+  const available = camoufoxState.dataset.ready === 'true';
+  const cancelling = state.cancelling || isolationPending === 'cancelIsolation';
+  const completed = Number.isInteger(state.completed) && state.completed >= 0 && state.completed <= 7 ? state.completed : 0;
+  const checked = Number.isInteger(state.valuesChecked) && state.valuesChecked >= 0 && state.valuesChecked <= 56 ? state.valuesChecked : 0;
+  const date = Date.parse(state.finishedAt);
+  const check = Object.hasOwn(isolationChecks,state.failedCheck) ? isolationChecks[state.failedCheck] : '';
+  const reason = typeof state.reason === 'string' ? state.reason : '';
+  const messages = {
+    idle:available ? '' : 'Nhập gói Camoufox để bắt đầu.',
+    running:cancelling ? 'Đang hủy và dọn dữ liệu thử…' : isolationSteps[state.stage] || 'Đang kiểm tra…',
+    passed:'Đạt · Dữ liệu của hai hồ sơ thử tách biệt.',
+    failed:(check ? 'Dữ liệu không khớp ở ' + check + '.' : 'Dữ liệu thử không khớp.') + ' Hãy kiểm tra lại trước khi dùng hồ sơ thật.',
+    error:state.status === 'passed' ? 'Thiếu kết quả. Hãy kiểm tra lại.' : reason || 'Không thể hoàn tất kiểm tra. Hãy thử lại.',
+    cancelled:'Đã hủy kiểm tra. Chưa có kết luận.'
+  };
+  let message = messages[status] || '';
+  if (!isolationAvailable) message = 'Tính năng kiểm tra chưa có trong bản này.';
+  else if (isolationPending === 'runIsolation') message = 'Đang bắt đầu…';
+  else if (running && reason) message = reason;
+  const summary = [];
+  if (status !== 'idle' && !isolationPending) {
+    if (running || completed || checked) summary.push(completed + '/7 bước',checked + '/56 giá trị đã so sánh');
+    if (!running && Number.isFinite(date)) summary.push(activityDate.format(date));
+  }
+  runIsolation.disabled = !isolationAvailable || !available || importingCamoufox || running || !!isolationPending;
+  cancelIsolation.hidden = !running;
+  cancelIsolation.disabled = !!cancelling || !running;
+  importCamoufox.disabled = importingCamoufox || available || running || !!isolationPending;
+  isolationProgress.hidden = !running;
+  if (running) isolationProgress.value = completed;
+  isolationResult.dataset.status = status;
+  for (const [id,value] of [['isolationMessage',message],['isolationSummary',summary.join(' · ')]]) {
+    if (byId(id).textContent !== value) byId(id).textContent = value;
+  }
+}
+
+async function requestIsolation(method) {
+  // A status request already in flight must not undo a later cancellation.
+  const request = ++isolationRequest;
+  clearTimeout(isolationTimer);
+  if (method !== 'isolationStatus') isolationPending = method;
+  renderIsolation();
+  try {
+    const state = await api[method]();
+    if (request !== isolationRequest) return;
+    if (!state || !['idle','running','passed','failed','error','cancelled'].includes(state.status)) throw Error();
+    isolationState = state;
+  } catch {
+    if (request !== isolationRequest) return;
+    isolationState = isolationState.status === 'running'
+      ? {...isolationState,reason:'Chưa nhận được trạng thái. Đang kiểm tra lại…'}
+      : {status:'error',reason:'Không nhận được trạng thái kiểm tra. Hãy thử lại.'};
+  } finally {
+    if (request === isolationRequest) {
+      isolationPending = '';
+      renderIsolation();
+      if (isolationState.status === 'running') {
+        isolationTimer = setTimeout(() => void requestIsolation('isolationStatus'), 650);
+      }
+    }
+  }
+}
+
+runIsolation.addEventListener('click', () => void requestIsolation('runIsolation'));
+cancelIsolation.addEventListener('click', () => void requestIsolation('cancelIsolation'));
+
 function renderEngines() {
   const engines = new Map(snapshot.engines.map(engine => [engine.id, engine]));
   const ids = [...engines.keys()];
@@ -489,14 +579,14 @@ function renderEngines() {
   camoufoxState.dataset.ready = String(available);
   camoufoxOption.disabled = !available;
   camoufoxInstall.hidden = !camoufox;
-  importCamoufox.disabled = importingCamoufox || available;
+  renderIsolation();
 }
 
 importCamoufox.addEventListener('click', async () => {
   if (importingCamoufox) return;
   const resultFeedback = byId('camoufoxFeedback');
   importingCamoufox = true;
-  importCamoufox.disabled = true;
+  renderIsolation();
   camoufoxInstall.setAttribute('aria-busy', 'true');
   feedback(resultFeedback, 'Chọn gói ZIP Camoufox đã xác minh.');
   try {
@@ -1123,5 +1213,6 @@ proxyForm.addEventListener('submit', async event => {
   }
 });
 
+if (isolationAvailable) void requestIsolation('isolationStatus');
 void refreshSnapshot();
 setInterval(() => { void refreshSnapshot(); }, 2000);

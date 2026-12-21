@@ -546,6 +546,23 @@ input[readonly], select:disabled { background: var(--canvas); color: var(--muted
 .engine-install { padding: 0 var(--panel-padding) var(--panel-padding); }
 .engine-install .feedback:not(:empty) { margin-bottom: 0; }
 
+.isolation-panel {
+  padding: 15px var(--panel-padding) var(--panel-padding);
+  border-top: 1px solid var(--border);
+  border-radius: 0 0 17px 17px;
+  background: #f8f8ff;
+}
+#isolationScope { margin-top: 5px; font-size: .86rem; }
+.isolation-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 13px; }
+.isolation-actions .button { font-size: .9rem; }
+#isolationProgress { display: block; width: 100%; height: 9px; margin-top: 13px; accent-color: var(--accent); }
+#isolationResult { color: var(--muted); font-size: .86rem; font-variant-numeric: tabular-nums; }
+#isolationMessage:not(:empty) { margin-top: 10px; }
+#isolationSummary:not(:empty) { margin-top: 3px; }
+#isolationResult[data-status="running"] #isolationMessage { color: var(--accent-hover); }
+#isolationResult[data-status="passed"] #isolationMessage { color: var(--success); font-weight: 600; }
+#isolationResult:is([data-status="failed"], [data-status="error"]) #isolationMessage { color: var(--danger); font-weight: 600; }
+
 .proxy-panel { grid-column: 1 / -1; }
 .proxy-panel .panel-header { padding-bottom: 14px; }
 .proxy-panel .field-help { margin-top: 6px; }

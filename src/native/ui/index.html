@@ -196,6 +196,19 @@
             <button id="importCamoufox" type="button" class="button" disabled>Nhập gói Camoufox</button>
             <p id="camoufoxFeedback" class="feedback" role="status" aria-live="polite"></p>
           </div>
+          <section class="isolation-panel" aria-labelledby="isolationHeading">
+            <h3 id="isolationHeading">Cách ly dữ liệu Camoufox</h3>
+            <p id="isolationScope" class="field-help">Playwright so sánh cookie của trang, cookie HTTP, localStorage và IndexedDB trong hai hồ sơ tạm trên máy. Phép thử không mở hồ sơ thật hay kiểm tra rò rỉ mạng.</p>
+            <div class="isolation-actions">
+              <button type="button" class="button primary" id="runIsolation" aria-describedby="isolationScope isolationResult" disabled>Kiểm tra cách ly</button>
+              <button type="button" class="button" id="cancelIsolation" hidden>Hủy kiểm tra</button>
+            </div>
+            <progress id="isolationProgress" aria-label="Tiến độ kiểm tra cách ly" max="7" value="0" hidden></progress>
+            <div id="isolationResult" role="status" aria-atomic="true">
+              <p id="isolationMessage"></p>
+              <p id="isolationSummary"></p>
+            </div>
+          </section>
         </section>
         <section id="proxyPanel" class="panel proxy-panel" aria-labelledby="proxyHeading">
           <div class="panel-header">
