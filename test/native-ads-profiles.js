@@ -40,6 +40,77 @@ function fixture(t) {
 }
 const ads={name:'Cửa hàng A', nativeBrowser:'edge',startUrl:'https://ads.google.com/aw/overview',adsCustomerId:'012-345-6789'};
 const normal={name:'Cửa hàng B',nativeBrowser:'edge',startUrl:'http://127.0.0.1:8123/'};
+test('legacy invisible names do not block unrelated profiles or prevent renaming each other',async t=>{
+  const {options,storageDir,launched}=fixture(t);
+  const legacy=new Store(storageDir);
+  const invisible=legacy.saveProfile({...normal,name:'\u200b'});
+  const directional=legacy.saveProfile({...normal,name:'CỬA\u202e  HÀNG Ｃ'});
+  const service=createNativeService(options);
+  const clean=service.saveProfile(normal);
+  await service.startProfile(clean.id);
+  assert.deepEqual(launched,[normal.startUrl]);
+  for (const profile of [invisible,directional]) {
+    await assert.rejects(service.startProfile(profile.id),/hiển thị rõ/);
+    assert.throws(()=>service.saveProfile({...normal,name:profile.name}),/hiển thị rõ/);
+  }
+  assert.throws(()=>service.saveProfile({...normal,name:'Cửa hàng C'}),/đã tồn tại/);
+  service.saveProfile({...normal,id:invisible.id,name:'Đã sửa'});
+  service.saveProfile({...normal,id:directional.id,name:'Cửa hàng C'});
+  await service.startProfile(directional.id);
+  assert.equal(launched.length,2);
+});
+test('a legacy trash entry still reserves its normalized name and Ads ID',async t=>{
+  const {options,storageDir,service}=fixture(t);
+  const profile=await service.saveProfile(ads);
+  service.trashProfile(profile.id);
+  const db=path.join(storageDir,'db.json');
+  const data=JSON.parse(fs.readFileSync(db,'utf8'));
+  data.trash[0].profile.name='CỬA\u202e HÀNG Ａ';
+  fs.writeFileSync(db,JSON.stringify(data));
+  const upgraded=createNativeService(options);
+  await upgraded.loadCustomerIds();
+  upgraded.saveProfile(normal);
+  assert.throws(()=>upgraded.saveProfile({...normal,name:ads.name}),/Tên hồ sơ đã tồn tại.*thùng rác/);
+  await assert.rejects(upgraded.saveProfile({...ads,name:'Khác'}),/Google Ads đã có hồ sơ.*thùng rác/);
+  const restored=upgraded.restoreProfile(profile.id);
+  assert.equal(restored.adsCustomerId,profile.adsCustomerId);
+  const saved=JSON.parse(fs.readFileSync(db,'utf8')).profiles.find(item=>item.id===profile.id);
+  assert.deepEqual(saved,data.trash[0].profile);
+  await assert.rejects(upgraded.startProfile(restored.id,restored.adsCustomerId),/Sửa.*đổi tên/);
+  assert.throws(()=>upgraded.saveProfile({...ads,id:profile.id,name:restored.name}),/hiển thị rõ/);
+  const renamed=upgraded.saveProfile({...ads,id:profile.id});
+  await upgraded.startProfile(renamed.id,renamed.adsCustomerId);
+});
+test('restore keeps legacy names intact and checks collisions before moving records out of trash',async t=>{
+  const {options,storageDir,service}=fixture(t);
+  const active=await service.saveProfile(ads);
+  const legacy=new Store(storageDir);
+  const invisible=legacy.saveProfile({...normal,name:'\u200b'});
+  const valid=legacy.saveProfile({...normal,name:'CỬA HÀNG Ａ'});
+  const directional=legacy.saveProfile({...normal,name:'Cử\u202ea hàng A'});
+  const token=await options.safeStorage.encryptStringAsync(JSON.stringify(['ads-v1',invisible.id,active.adsCustomerId]));
+  const duplicate=legacy.saveProfile({...normal,id:invisible.id,startUrl:ads.startUrl,adsCustomerToken:token.toString('base64')});
+  for (const item of [valid,directional,duplicate]) legacy.trashProfile(item.id);
+  const upgraded=createNativeService(options);
+  await upgraded.loadCustomerIds();
+  const before=upgraded.snapshot();
+  for (const item of [valid,directional])
+    assert.throws(()=>upgraded.restoreProfile(item.id),/Tên hồ sơ đã tồn tại/);
+  assert.throws(()=>upgraded.restoreProfile(duplicate.id),/Google Ads đã có hồ sơ/);
+  assert.deepEqual(upgraded.snapshot().trash,before.trash);
+  assert.deepEqual(upgraded.snapshot().profiles,before.profiles);
+});
+test('a name made only of invisible characters can be restored for editing',async t=>{
+  const {options,storageDir}=fixture(t);
+  const legacy=new Store(storageDir);
+  const item=legacy.saveProfile({...normal,name:'\u200b'});
+  legacy.trashProfile(item.id);
+  const upgraded=createNativeService(options);
+  assert.equal(upgraded.restoreProfile(item.id).name,item.name);
+  await assert.rejects(upgraded.startProfile(item.id),/Sửa.*đổi tên/);
+  upgraded.saveProfile({...normal,id:item.id});
+  await upgraded.startProfile(item.id);
+});
 test('one normalized Ads ID and profile name per customer, including trash and restart', async t=>{
   const {service,storageDir,options,launched}=fixture(t);
   const first=await service.saveProfile(ads);

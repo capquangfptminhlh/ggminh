@@ -17,7 +17,7 @@ const editions = {
   qa: {id:'com.lhmcrm.browser.native.qa', name:'LHM Browser Native QA'},
   commercial: {id:'com.lhmcrm.browser.native', name:'LHM Browser Native'}
 };
-const PREVIEW_ISSUER_SPKI = '4d7706893b134e4cb2cfe266eebed30ed9bf5ea4c17a4317d18744b00fdf9117';
+const {matchesReleaseIssuer} = require('./issuerRoles');
 const browsers = ['chrome','edge','firefox'];
 const {profileProxy} = require('./proxyCheck');
 const {adsBinding,assertUniqueProfile,checkAdsLaunch,createCustomerVault} = require('./adsProfiles');
@@ -105,7 +105,7 @@ function validateEdition(config) {
   const publicKey = crypto.createPublicKey(pem);
   const spki = crypto.createHash('sha256').update(publicKey.export({format:'der',type:'spki'})).digest('hex');
   if (publicKey.asymmetricKeyType !== 'ed25519' || spki !== config.licenseIssuerSpkiSha256 ||
-      (config.mode === 'commercial' && spki === PREVIEW_ISSUER_SPKI)) {
+      !matchesReleaseIssuer(config.mode,spki)) {
     throw Error('Khóa công khai không khớp với bản phát hành.');
   }
   return publicKey;
@@ -436,7 +436,7 @@ function createNativeService({storageDir, edition, clock = Date.now, readBrowser
       }
       policy.assertCapacity(store.getProfiles().length, 1);
       const restored = recoverableProfiles(now).find(entry => entry.id === id);
-      assertUniqueProfile(restored,store.getProfiles(),[]);
+      assertUniqueProfile(restored,store.getProfiles(),[],{restoring:true});
       const profile = profileView(store.restoreTrashedProfile(id, now));
       activity.record('profile-restored',profile);
       return profile;

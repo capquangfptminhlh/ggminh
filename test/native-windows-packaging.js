@@ -10,6 +10,7 @@ const {
   NATIVE_FILES, SHARED_FILES, UNPACKED_FILES, ELECTRON_VERSION, PLAYWRIGHT_FILES,
 } = require('../tools/build-native-windows');
 const {PUBLIC_KEY: PREVIEW_PUBLIC_KEY} = require('../src/licensing/manager');
+const {validateEdition} = require('../src/native/service');
 
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'lhm-native-package-'));
 function put(base, file, data) {
@@ -34,6 +35,14 @@ try {
   assert.equal(qa.licenseIssuerSpkiSha256, sha256);
   assert.notEqual(qa.productId, commercial.productId);
   assert.notEqual(qa.productName, commercial.productName);
+  const released = publicEvidence('-----BEGIN PUBLIC KEY-----\nMCowBQYDK2VwAyEAsr6lWSmIvhGU8TkLorjv/EtkdvQguztM2M8gAb79xkg=\n-----END PUBLIC KEY-----\n');
+  const testing = publicEvidence('-----BEGIN PUBLIC KEY-----\nMCowBQYDK2VwAyEABPCVUyCRxZjDFzLYemeK0mOWrF5o63m7aGEyafwf7Ng=\n-----END PUBLIC KEY-----\n');
+  assert.throws(() => createEdition('commercial',testing.pem,testing.sha256),/exchange/);
+  assert.throws(() => createEdition('qa',released.pem,released.sha256),/exchange/);
+  assert.throws(() => stageNativeApp(root,path.join(root,'unexpected'),commercial),/release issuer/);
+  assert.throws(() => validateEdition(commercial),/không khớp/);
+  assert.doesNotThrow(() => validateEdition(createEdition('commercial',released.pem,released.sha256)));
+  assert.doesNotThrow(() => validateEdition(createEdition('qa',testing.pem,testing.sha256)));
   assert.throws(() => createEdition('commercial', pem, '0'.repeat(64)), /fingerprint/i);
   const preview = publicEvidence(PREVIEW_PUBLIC_KEY);
   assert.throws(() => createEdition('commercial', preview.pem, preview.sha256), /preview/i);

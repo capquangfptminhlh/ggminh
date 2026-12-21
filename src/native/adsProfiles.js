@@ -1,11 +1,17 @@
 'use strict';
 
 // Client labels are local reminders. They are never appended to launch URLs.
-function profileNameKey(name) {
+function comparableName(name) {
+  return name.normalize('NFKC').replace(/\p{Cf}/gu,'').replace(/\s+/gu,' ').trim().toLocaleLowerCase('vi-VN');
+}
+
+function profileNameKey(name,restoring) {
   if (typeof name !== 'string') throw Error('Tên hồ sơ không hợp lệ.');
-  const key = name.normalize('NFKC').replace(/\p{Cf}/gu,'').replace(/\s+/gu,' ').trim().toLocaleLowerCase('vi-VN');
-  if (!key || /[\u0000-\u001f\u007f\u202a-\u202e\u2066-\u2069]/u.test(name))
-    throw Error('Tên hồ sơ phải hiển thị rõ trên một dòng.');
+  const key = comparableName(name);
+  // Names saved by older versions can only be edited after restoring the
+  // original record. Its comparison key and customer binding still apply.
+  if (!restoring && (!key || /[\u0000-\u001f\u007f\u202a-\u202e\u2066-\u2069]/u.test(name)))
+    throw Error('Tên hồ sơ phải hiển thị rõ trên một dòng. Chọn Sửa để đổi tên hồ sơ.');
   return key;
 }
 
@@ -31,8 +37,8 @@ function adsBinding(startUrl, value, previous) {
   return id;
 }
 
-function assertUniqueProfile(profile, active, trash) {
-  const key = profileNameKey(profile.name);
+function assertUniqueProfile(profile, active, trash, {restoring=false}={}) {
+  const key = profileNameKey(profile.name,restoring);
   for (const entries of [active,trash]) {
     for (const other of entries) {
       if (other.id === profile.id) continue;
@@ -42,7 +48,10 @@ function assertUniqueProfile(profile, active, trash) {
       if (profile.adsCustomerId && other.adsCustomerId &&
           customerId(other.adsCustomerId) === profile.adsCustomerId)
         throw Error('Mã khách hàng Google Ads đã có hồ sơ.' + hint);
-      if (profileNameKey(other.name) === key) throw Error('Tên hồ sơ đã tồn tại.' + hint);
+      // Older versions allowed invisible and directional marks. Compare those
+      // names too, but only require the current profile to pass validation.
+      if (typeof other.name === 'string' && comparableName(other.name) === key)
+        throw Error('Tên hồ sơ đã tồn tại.' + hint);
     }
   }
 }

@@ -11,9 +11,9 @@ const {setTimeout: delay} = require('node:timers/promises');
 const product = 'LHM Browser Native';
 const productId = 'com.lhmcrm.browser.native';
 const playwrightVersion = '1.62.0';
-const baselineVersion = '5.8.1';
-const baselineSha256 = 'a03b8eb21c4ca5cb9b1ada6c6dc86e4586ee997a232693477570088b986d61fc';
-const candidateVersion = '5.9.0';
+const baselineVersion = '5.9.1';
+const baselineSha256 = 'beade5689ff302d900e17a1cfe5517568b8a6d4aaee9d7520df526ef615fd113';
+const candidateVersion = '5.9.4';
 const licensePattern = /^lhmlic1\.[\w-]+\.[\w-]+$/;
 const installationIdPattern = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i;
 const browserCases = new Map([['chrome', 'chrome'], ['edge', 'edge'], ['firefox', 'firefox'], ['chrome-control', 'chrome']]);
@@ -183,7 +183,7 @@ async function verifyLocalCheck(page, profile, expectedState) {
     separate: 'Thư mục và các đường dẫn dữ liệu chính đã kiểm tra đều riêng.'
   };
   await profileAction(page, profile, 'inspect').click();
-  const notice = await profileNotice(page, profile);
+  const notice = profileNotice(page, profile);
   await notice.filter({hasText: expectedText[expectedState]}).waitFor();
   const outcome = await page.evaluate(id => window.lhm.inspectProfile(id), profile.id);
   check(outcome?.state === expectedState, 'The local storage inspection returned an unexpected state');
@@ -196,23 +196,23 @@ async function verifyLocalCheck(page, profile, expectedState) {
 }
 
 function profileRow(page, profile, list = '#profileList') {
-  return page.locator(list).locator('.profile-row').filter({has: page.getByText(profile.name, {exact: true})});
+  // The two versions nest the title differently. Both retain the same profile ID on their actions.
+  check(/^[a-zA-Z0-9_-]+$/.test(profile.id), 'Invalid synthetic profile identifier');
+  return page.locator(list + ' > .profile-row').filter({has: page.locator(`button[data-profile-id="${profile.id}"]`)});
 }
 
 function profileAction(page, profile, action, list) {
   return profileRow(page, profile, list).locator(`button[data-action="${action}"]`);
 }
 
-async function profileNotice(page, profile) {
-  const rowNotice = profileRow(page, profile).locator('.profile-feedback');
-  // The first 5.8.0 installer reports profile feedback at the top of the workspace.
-  return await rowNotice.count() ? rowNotice : page.locator('#workspaceFeedback');
+function profileNotice(page, profile) {
+  return profileRow(page, profile).locator('.profile-feedback[role="status"]');
 }
 
-async function verifyScrolledProfileNotice(page) {
+async function verifyScrolledProfileNotice(page, width) {
   const originalViewport = page.viewportSize() || await page.evaluate(() => ({width: innerWidth, height: innerHeight}));
   try {
-    await page.setViewportSize({width: 900, height: 384});
+    await page.setViewportSize({width, height: 384});
     const row = page.locator('#profileList > .profile-row').last();
     const action = row.locator('button[data-action="inspect"]');
     await action.scrollIntoViewIfNeeded();
@@ -221,14 +221,17 @@ async function verifyScrolledProfileNotice(page) {
     await notice.filter({hasText: 'Thư mục và các đường dẫn dữ liệu chính đã kiểm tra đều riêng.'}).waitFor();
     const result = await notice.evaluate(element => {
       const row = element.closest('.profile-row');
-      const name = row.querySelector('.profile-name').getBoundingClientRect();
+      const label = row.querySelector('.profile-name');
+      const name = label.getBoundingClientRect();
       const actions = row.querySelector('.row-actions').getBoundingClientRect();
       const bounds = element.getBoundingClientRect();
       return {
         scrolled: scrollY > 0,
         workspaceNoticeOffscreen: document.querySelector('#workspaceFeedback').getBoundingClientRect().bottom < 0,
-        noticeOnscreen: bounds.top >= 0 && bounds.bottom <= innerHeight,
-        fitsNarrowPanel: name.width >= 150 && actions.top >= name.bottom &&
+        noticeOnscreen: bounds.top >= -1 && bounds.bottom <= innerHeight + 1,
+        fitsNarrowPanel: label.clientWidth > 0 && label.scrollHeight <= label.clientHeight + 1 &&
+          (actions.top >= name.bottom || actions.left >= name.right) &&
+          actions.left >= 0 && actions.right <= innerWidth &&
           document.documentElement.scrollWidth <= innerWidth
       };
     });
@@ -247,8 +250,54 @@ async function createProfile(page, server, browserCase, browser) {
   await page.locator('#profileUrl').fill(`http://127.0.0.1:${server.address().port}/fixture?case=${browserCase}`);
   await page.locator('#profileBlock').check();
   await page.locator('#saveProfile').click();
+  await page.locator('#profileDialog').waitFor({state:'hidden'});
   const profile = await waitFor(async () => (await snapshot(page)).profiles.find(item => item.name === name), 'the synthetic profile to save');
   check(profile.nativeBrowser === browser && profile.blockSitePermissions === true, 'The saved profile did not retain its browser and permission settings');
+  return profile;
+}
+
+// Only exercise the local profile editor and review dialog. Never approve an Ads launch.
+async function verifyAdsProfile(page, userData) {
+  const name = 'Synthetic Ads profile';
+  const id = '0123456789';
+  const formatted = '012-345-6789';
+  const url = 'https://ads.google.com/aw/overview';
+  const before = await snapshot(page);
+  async function save(label, browser, customer) {
+    await page.locator('#newProfile').click();
+    await page.locator('#profileName').fill(label);
+    await page.locator('#profileBrowser').selectOption(browser);
+    await page.locator('#googleAdsPreset').click();
+    check(await page.locator('#profileUrl').inputValue() === url && await page.locator('#profileBlock').isChecked(),
+      'The Ads preset did not select the expected URL and permission defaults');
+    await page.locator('#adsCustomerId').fill(customer);
+    await page.locator('#saveProfile').click();
+  }
+  await save(name, 'edge', formatted);
+  await page.locator('#profileDialog').waitFor({state:'hidden'});
+  const profile = (await snapshot(page)).profiles.find(item => item.name === name);
+  check(profile?.adsCustomerId === id && profile.startUrl === url && profile.nativeBrowser === 'edge' &&
+    profile.blockSitePermissions && !profile.adsCustomerToken, 'The local Ads binding did not match its synthetic input');
+  await save('Synthetic Ads duplicate', 'chrome', id);
+  await page.locator('#profileFormFeedback[data-error="true"]').filter({hasText:'Mã khách hàng Google Ads đã có hồ sơ.'}).waitFor();
+  await page.locator('#cancelProfile').click();
+  const review = profileAction(page, profile, 'start');
+  check(await review.getAttribute('aria-haspopup') === 'dialog', 'The Ads profile has no pre-launch review');
+  await review.click();
+  await page.locator('#adsLaunchDialog[open]').waitFor();
+  check(await page.locator('#adsLaunchName').innerText() === name &&
+    await page.locator('#adsLaunchCustomer').innerText() === formatted, 'The Ads review dialog showed the wrong customer');
+  await page.locator('#cancelAdsLaunch').click();
+  await page.locator('#adsLaunchDialog').waitFor({state:'hidden'});
+  const after = await snapshot(page);
+  check(!after.active.length && after.profiles.length === before.profiles.length + 1,
+    'The Ads test unexpectedly opened a profile or saved a duplicate');
+  const read = file => fs.readFileSync(path.join(userData, 'storage', file), 'utf8');
+  const database = read('db.json');
+  const record = JSON.parse(database).profiles.find(item => item.id === profile.id);
+  check(typeof record?.adsCustomerToken === 'string' && record.adsCustomerToken.length > 30 &&
+    ![database, read('native-activity.json')].some(text => text.includes(id) || text.includes(formatted)),
+    'The local database or journal did not protect the synthetic customer ID');
   return profile;
 }
 
@@ -268,7 +317,7 @@ function launchFailureCategory(message) {
 }
 
 async function waitForProfileLaunch(page, profile) {
-  const feedback = await profileNotice(page, profile);
+  const feedback = profileNotice(page, profile);
   // Setup and resume each have a separate product supervisor deadline.
   await waitFor(async () => {
     const {message, failed} = await feedback.evaluate(node => ({message: node.textContent || '', failed: node.dataset.error === 'true'}));
@@ -376,15 +425,16 @@ async function verifyProfileBackup(app, page, fixture, profile, browserCase, ver
   await visitProfile(page, fixture, profile, browserCase, browserCase);
 }
 
-async function enterLicense(page, token, accepted) {
+async function enterLicense(page, token, expectedRejection = null) {
   check(typeof token === 'string' && token.length <= 11000 && licensePattern.test(token), 'The license exchange returned an invalid token');
   const input = page.locator('#licenseToken');
   const feedback = page.locator('#licenseFeedback');
   await input.fill(token);
   await page.locator('#activateLicense').click();
   try {
-    if (!accepted) {
-      await waitFor(async () => (await feedback.getAttribute('data-error')) === 'true', 'the expired license rejection');
+    if (expectedRejection) {
+      await waitFor(async () => (await feedback.getAttribute('data-error')) === 'true', 'the expected license rejection');
+      check((await feedback.innerText()).includes(expectedRejection), 'Unexpected license rejection reason');
       return;
     }
     await waitFor(async () => (await input.inputValue()) === '', 'successful activation in the workspace');
@@ -465,19 +515,27 @@ async function main() {
     output = resolvedOutput;
 
     stage = 'acceptance driver and exact RC SHA-256';
+    check(process.env.LHM_ACCEPTANCE_TAG === 'lhm-native-v' + candidateVersion &&
+      /^[1-9][0-9]{0,15}$/.test(process.env.LHM_ACCEPTANCE_RELEASE_ID || ''),
+    'Supply the expected draft tag and release ID');
+    report.draftTag = process.env.LHM_ACCEPTANCE_TAG;
+    report.draftReleaseId = process.env.LHM_ACCEPTANCE_RELEASE_ID;
     delete process.env.DEBUG;
     delete process.env.PWDEBUG;
     check(require('playwright-core/package.json').version === playwrightVersion, 'The acceptance driver requires its pinned Playwright version');
     const {_electron} = require('playwright-core');
-    const installer = process.argv[2] || process.env.LHM_ACCEPTANCE_INSTALLER;
+    const installer = process.env.LHM_ACCEPTANCE_INSTALLER;
     const baselineInstaller = process.env.LHM_ACCEPTANCE_BASELINE_INSTALLER;
     const expectedHash = process.env.LHM_ACCEPTANCE_SHA256?.toLowerCase();
-    check(installer && path.isAbsolute(installer) && fileIsRegular(installer), 'Supply the exact commercial RC as a regular absolute installer path');
+    check(installer && path.isAbsolute(installer) && fileIsRegular(installer) &&
+      path.basename(installer) === `LHM-Browser-Native-${candidateVersion}-Setup-x64.exe`,
+    'Supply the exact commercial RC as a regular absolute installer path');
     check(/^[a-f0-9]{64}$/.test(expectedHash), 'Supply the exact RC SHA-256 in LHM_ACCEPTANCE_SHA256');
     report.installerSha256 = await sha256(installer);
     check(report.installerSha256 === expectedHash, 'The installer SHA-256 did not match the requested RC');
     pass('The installer bytes match the requested RC SHA-256');
-    check(baselineInstaller && path.isAbsolute(baselineInstaller) && fileIsRegular(baselineInstaller),
+    check(baselineInstaller && path.isAbsolute(baselineInstaller) && fileIsRegular(baselineInstaller) &&
+      path.basename(baselineInstaller) === `LHM-Browser-Native-${baselineVersion}-Setup-x64.exe`,
       'Supply the public baseline as a regular absolute installer path');
     report.baselineInstallerSha256 = await sha256(baselineInstaller);
     check(report.baselineInstallerSha256 === baselineSha256, `The public ${baselineVersion} baseline did not match its pinned SHA-256`);
@@ -519,12 +577,10 @@ async function main() {
     stage = 'license exchange and signed activation';
     const exchange = require('./native-commercial-exchange.cjs');
     const {initial: initialToken, renewal: renewalToken, expired: expiredToken} = await exchange.requestLicenses(installationId);
-    if (expiredToken !== undefined && expiredToken !== null) {
-      await enterLicense(page, expiredToken, false);
-      check((await snapshot(page)).license.state === 'trial', 'The expired license changed the current trial');
-      pass('Workspace rejects the supplied expired license and preserves the trial');
-    }
-    const activated = await enterLicense(page, initialToken, true);
+    await enterLicense(page, expiredToken, 'Kiểm tra thời hạn giấy phép');
+    check((await snapshot(page)).license.state === 'trial', 'The expired license changed the current trial');
+    pass('Workspace rejects the supplied expired license and preserves the trial');
+    const activated = await enterLicense(page, initialToken);
     pass('Workspace accepts the installation-bound signed activation');
 
     const profiles = new Map();
@@ -560,10 +616,10 @@ async function main() {
     pass('Workspace moves a profile to trash and restores its identity');
 
     function checkPersistence(state, expiry) {
-      check(state.license.installationId === installationId && state.license.state === 'licensed' &&
+      check(state.edition === 'commercial' && state.license.installationId === installationId && state.license.state === 'licensed' &&
         state.license.expiresAt === expiry && state.profiles.length === profiles.size &&
         [...profiles.values()].every(profile => state.profiles.some(item =>
-          ['id', 'name', 'startUrl', 'nativeBrowser', 'blockSitePermissions'].every(field => item[field] === profile[field]))),
+          ['id', 'name', 'startUrl', 'nativeBrowser', 'blockSitePermissions', 'adsCustomerId'].every(field => item[field] === profile[field]))),
       'The installation identity, license, profiles or profile settings did not persist');
     }
 
@@ -586,14 +642,14 @@ async function main() {
     pass(`Silent upgrade from ${baselineVersion} to ${candidateVersion} retains the activated license, profile settings and distinct stored markers`);
 
     stage = `${candidateVersion} signed license renewal`;
-    const renewed = await enterLicense(page, renewalToken, true);
+    const renewed = await enterLicense(page, renewalToken);
     check(Date.parse(renewed.expiresAt) > Date.parse(activated.expiresAt), 'The renewal did not extend the license expiration');
     checkPersistence(await snapshot(page), renewed.expiresAt);
     pass(`${candidateVersion} accepts the signed renewal and extends the expiration`);
 
     stage = 'row-local storage feedback at compact width while scrolled';
-    await verifyScrolledProfileNotice(page);
-    pass(`${candidateVersion} keeps the profile actions and storage inspection notice readable in their scrolled row at 900px`);
+    for (const width of [780, 900]) await verifyScrolledProfileNotice(page, width);
+    pass(`${candidateVersion} keeps the profile actions and storage inspection notice readable at 780px and 900px`);
 
     for (const browserCase of ['chrome', 'edge', 'firefox']) {
       stage = browserCase + ' encrypted backup and restore of synthetic site data';
@@ -604,8 +660,16 @@ async function main() {
     await visitProfile(page, fixture, profiles.get('chrome-control'), 'chrome-control', 'chrome-control');
     pass('Restoring the first Chrome profile did not change the second profile’s stored markers');
 
+    stage = 'local synthetic Ads customer binding, duplicate protection and cancellation';
+    profiles.set('ads', await verifyAdsProfile(page, userData));
+    pass('The Ads editor protects a synthetic customer ID, rejects a duplicate across browsers and allows cancellation before launch');
+    stage = 'commercial restart after renewal and local Ads profile creation';
+    await closeApp();
+    checkPersistence(await openApp(_electron, candidateVersion), renewed.expiresAt);
+    pass('The upgraded application retains the renewed license, existing profiles and protected synthetic customer binding after restart');
+
     stage = 'redacted workspace evidence and clean exit';
-    const screenshot = await page.screenshot({mask: [page.locator('#installationId'), page.locator('#licenseToken')]});
+    const screenshot = await page.screenshot({mask: [page.locator('#installationId'), page.locator('#licenseToken'), page.locator('.profile-ads')]});
     fs.writeFileSync(path.join(output, 'native-commercial-workspace.png'), screenshot, {flag: 'wx'});
     report.workspaceScreenshot = 'native-commercial-workspace.png';
     await closeApp();
@@ -634,6 +698,10 @@ async function main() {
       !fresh.profiles.length && !fresh.trash.length && !fresh.active.length,
       `Clean ${candidateVersion} application did not start a separate empty trial`);
     pass(`Clean ${candidateVersion} installation opens an empty workspace with its own ten-profile trial`);
+    stage = 'wrong installation license rejection';
+    await enterLicense(page, renewalToken, 'Mã kích hoạt thuộc bản cài khác.');
+    check((await snapshot(page)).license.state === 'trial', 'A license from a different installation changed the fresh trial');
+    pass('The fresh installation rejects the previous installation’s license');
     stage = `uninstalling the fresh ${candidateVersion} installation`;
     await closeApp();
     await uninstallNsis(uninstaller, installRoot);
@@ -663,7 +731,9 @@ async function main() {
   }
 }
 
-main().catch(() => {
+module.exports = {verifyAdsProfile,verifyLocalCheck};
+
+if (require.main === module) main().catch(() => {
   console.error('FAIL Native commercial acceptance could not write or finalize its evidence');
   process.exitCode = 1;
 });

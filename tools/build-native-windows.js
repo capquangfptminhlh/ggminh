@@ -5,6 +5,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const {execFileSync} = require('node:child_process');
 const {parseArgs} = require('node:util');
+const {COMMERCIAL,QA,matchesReleaseIssuer} = require('../src/native/issuerRoles');
 
 const ELECTRON_VERSION = '44.10.2';
 const BUILDER_VERSION = '26.18.0';
@@ -28,6 +29,7 @@ const NATIVE_FILES = [
   'src/native/main.js',
   'src/native/preload.js',
   'src/native/service.js',
+  'src/native/issuerRoles.js',
   'src/native/activity.js',
   'src/native/adsProfiles.js',
   'src/native/profileBackups.js',
@@ -119,6 +121,9 @@ function createEdition(mode, publicKeyPem, expectedSha256) {
   if (licenseIssuerSpkiSha256 !== expectedSha256) throw Error('Issuer SPKI fingerprint mismatch');
   if (PREVIEW_FINGERPRINTS.has(licenseIssuerSpkiSha256)) throw Error('Preview issuer cannot be packaged for this edition');
   if (PUBLISHER_FINGERPRINTS.has(licenseIssuerSpkiSha256)) throw Error('Publisher key cannot be reused as a license issuer');
+  if ((mode === 'commercial' && licenseIssuerSpkiSha256 === QA) ||
+      (mode === 'qa' && licenseIssuerSpkiSha256 === COMMERCIAL))
+    throw Error('Cannot exchange QA and commercial license issuers');
   const {productId, productName} = PRODUCT[mode];
   return {
     schema: 'lhm.native-edition.v1', mode, productId, productName,
@@ -208,6 +213,8 @@ function stagePlaywright(root,stage) {
 }
 
 function stageNativeApp(repositoryRoot, stage, edition) {
+  if (!matchesReleaseIssuer(edition.mode,edition.licenseIssuerSpkiSha256))
+    throw Error('Unexpected release issuer for the requested edition');
   const root = fs.realpathSync(repositoryRoot);
   const {version} = JSON.parse(readSource(root, 'package.json'));
   const {name} = PRODUCT[edition.mode];
