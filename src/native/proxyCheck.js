@@ -49,4 +49,16 @@ function createNativeProxyCheck({timeoutMs = 5000} = {}) {
   };
 }
 
-module.exports = {createNativeProxyCheck};
+// Profiles accept only explicit, unauthenticated endpoints. The standalone
+// checker can still test credentials without saving them.
+function profileProxy(input) {
+  if (input && input.type === 'direct' && Object.keys(input).length === 1) return {type:'direct'};
+  if (!input || Object.keys(input).some(key => !['type','host','port'].includes(key)) ||
+      typeof input.host !== 'string' || !Number.isInteger(input.port))
+    throw Error('Cấu hình proxy không hợp lệ. Chỉ hỗ trợ proxy không cần đăng nhập.');
+  const {config,message} = proxyInput(input);
+  if (!config) throw Error(message);
+  return {type:config.type,host:config.host,port:config.port};
+}
+
+module.exports = {createNativeProxyCheck,profileProxy};

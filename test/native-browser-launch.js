@@ -161,6 +161,27 @@ async function run() {
     assert.equal(camoufoxLauncher.isBusy(camoufox.id),false);
     assert(!fs.existsSync(path.join(root,'gecko-profiles',camoufox.id)));
 
+    const update = proxy => camoufoxStore.saveProfile({...control,id:camoufox.id,nativeBrowser:'camoufox',proxy});
+    for (const type of ['http','socks5']) {
+      const proxy = {type,host:'127.0.0.1',port:8888};
+      update(proxy);
+      const count = calls.length;
+      camoufoxLauncher.proxyProbe = async () => false;
+      await assert.rejects(camoufoxLauncher.start(camoufox.id),/proxy/);
+      assert.equal(calls.length,count);
+      camoufoxLauncher.proxyProbe = async endpoint => {assert.deepEqual(endpoint,proxy);return true};
+      await camoufoxLauncher.start(camoufox.id);
+      const prefs = fs.readFileSync(path.join(camoufoxFolder,'user.js'),'utf8');
+      assert(prefs.includes('user_pref("network.proxy.type", 1)'));
+      assert(prefs.includes('user_pref("network.proxy.'+(type==='http'?'http':'socks')+'_port", 8888)'));
+      camoufoxLauncher.stop(camoufox.id);
+      await new Promise(resolve => setImmediate(resolve));
+    }
+    update({type:'direct'});
+    await camoufoxLauncher.start(camoufox.id);
+    assert(!fs.readFileSync(path.join(camoufoxFolder,'user.js'),'utf8').includes('8888'));
+    camoufoxLauncher.stop(camoufox.id);
+    await new Promise(resolve => setImmediate(resolve));
     assert(!require.cache[require.resolve('../src/engine/extensionGenerator')]);
     assert(!require.cache[require.resolve('../src/engine/adapters/CamoufoxAdapter')]);
     assert(!require.cache[require.resolve('../src/engine/NetworkSafetyCheck')]);

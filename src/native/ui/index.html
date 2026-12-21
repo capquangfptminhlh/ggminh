@@ -263,6 +263,17 @@
         <label for="profileUrl">Trang khởi động</label>
         <input id="profileUrl" type="url" inputmode="url" required spellcheck="false" placeholder="https://example.com/">
       </div>
+      <div id="profileNetwork" hidden>
+        <div class="field">
+          <label for="profileRoute">Kết nối Camoufox</label>
+          <select id="profileRoute"><option value="direct">Trực tiếp</option><option value="http">HTTP</option><option value="socks5">SOCKS5</option></select>
+        </div>
+        <div id="profileEndpoint" hidden>
+          <div class="field"><label for="profileHost">Máy chủ proxy</label><input id="profileHost" maxlength="253" autocomplete="off" spellcheck="false"></div>
+          <div class="field"><label for="profilePort">Cổng</label><input id="profilePort" type="number" min="1" max="65535"></div>
+          <p class="field-help">Chỉ dùng proxy không cần đăng nhập. Nếu kiểm tra kết nối thất bại, hồ sơ sẽ không mở.</p>
+        </div>
+      </div>
       <div class="field profile-notes-field">
         <label for="profileNotes">Ghi chú</label>
         <textarea id="profileNotes" maxlength="2000" rows="3"></textarea>

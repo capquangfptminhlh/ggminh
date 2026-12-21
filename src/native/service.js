@@ -19,7 +19,8 @@ const editions = {
 };
 const PREVIEW_ISSUER_SPKI = '4d7706893b134e4cb2cfe266eebed30ed9bf5ea4c17a4317d18744b00fdf9117';
 const browsers = ['chrome','edge','firefox'];
-const saveKeys = ['id','name','startUrl','nativeBrowser','blockSitePermissions','group','notes'];
+const {profileProxy} = require('./proxyCheck');
+const saveKeys = ['proxy','id','name','startUrl','nativeBrowser','blockSitePermissions','group','notes'];
 const storageChecks = {
   chromium: [['Default',true],['Default/Network',true],['Default/Network/Cookies',false],
     ['Default/Cookies',false],['Default/Local Storage',true],['Default/IndexedDB',true],
@@ -84,6 +85,8 @@ function profileView(profile) {
   const {id,name,startUrl,nativeBrowser,blockSitePermissions,group,notes,updatedAt} = profile;
   const date = typeof updatedAt === 'string' ? Date.parse(updatedAt) : NaN;
   return {id,name,startUrl,nativeBrowser,
+    ...(nativeBrowser === 'camoufox' && profile.proxy && profile.proxy.type !== 'direct'
+      ? {proxy:profileProxy(profile.proxy)} : {}),
     group:typeof group === 'string' && group.trim() ? group : 'Default',
     notes:typeof notes === 'string' ? notes : '',
     ...(Number.isFinite(date) ? {updatedAt:new Date(date).toISOString()} : {}),
@@ -273,13 +276,15 @@ function createNativeService({storageDir, edition, clock = Date.now, readBrowser
         throw Error('Hãy tạo hồ sơ mới để đổi trình duyệt.');
       }
       if (isCamoufox && !previous && !camoufoxAvailable()) throw Error('Hãy nhập engine Camoufox trước khi tạo hồ sơ.');
+      if (!isCamoufox && input.proxy !== undefined) throw Error('Proxy chỉ áp dụng cho Camoufox.');
+      const proxy = input.proxy === undefined ? previous?.proxy || {type:'direct'} : profileProxy(input.proxy);
       const spec = nativeBrowserSpec(input.nativeBrowser);
       let startUrl;
       try { startUrl = safeWebUrl(input.startUrl); }
       catch { throw Error('Trang khởi động phải là địa chỉ HTTP hoặc HTTPS hợp lệ.'); }
       const saved = profileView(store.saveProfile({...input,...fields,startUrl,
         engine:spec.engine, engine_type:spec.engineType,
-        fingerprint:{mode:'native'}, proxy:{type:'direct'}}));
+        fingerprint:{mode:'native'}, proxy}));
       if (!previous) activity.record('profile-created',saved);
       else if (Object.keys(saved).some(key => key !== 'updatedAt' && saved[key] !== previous[key]))
         activity.record('profile-updated',saved);

@@ -143,11 +143,13 @@ function writeManagedUserJsBlock(profileDir, begin, end, body, label = 'proxy') 
   return { file, bytes: Buffer.byteLength(output) };
 }
 
-function updateGeckoProxy(profileDir, proxy, {nativeOnly=false}={}) {
+function updateGeckoProxy(profileDir, proxy, {nativeOnly=false,nativeCamoufox=false}={}) {
   // Stock Firefox direct mode only needs to disable the system proxy.
-  if(nativeOnly&&proxy?.type!=='direct')throw Error('Native Firefox requires a direct connection.');
+  if(nativeOnly&&!nativeCamoufox&&proxy?.type!=='direct')throw Error('Native Firefox requires a direct connection.');
   // Build and validate first, before touching the user's on-disk Firefox profile.
-  const body = nativeOnly?'user_pref("network.proxy.type", 0);':preferencesFor(proxy);
+  const body = nativeCamoufox ? preferencesFor(proxy).split('\n')
+    .filter(line => line.startsWith('user_pref("network.proxy.')).join('\n') :
+    nativeOnly?'user_pref("network.proxy.type", 0);':preferencesFor(proxy);
   const result = writeManagedUserJsBlock(profileDir, BEGIN, END, body, 'proxy');
   return { file: result.file, type: proxy?.type || 'direct', bytes: result.bytes };
 }

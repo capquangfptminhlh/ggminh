@@ -34,6 +34,19 @@ const activityPageSize = 12;
 const profileDialog = byId('profileDialog');
 const profileName = byId('profileName');
 const profileBrowser = byId('profileBrowser');
+const profileRoute = byId('profileRoute');
+function showProfileNetwork() {
+  const enabled = profileBrowser.value === 'camoufox';
+  byId('profileNetwork').hidden = !enabled;
+  const active = enabled && profileRoute.value !== 'direct';
+  byId('profileEndpoint').hidden = !active;
+  for (const id of ['profileHost','profilePort']) {
+    byId(id).disabled = !active;
+    byId(id).required = active;
+  }
+}
+profileBrowser.addEventListener('change',showProfileNetwork);
+profileRoute.addEventListener('change',showProfileNetwork);
 const profileUrl = byId('profileUrl');
 const profileGroup = byId('profileGroup');
 const profileNotes = byId('profileNotes');
@@ -695,6 +708,10 @@ function openEditor(profile = null) {
   profileName.value = profile?.name || '';
   profileBrowser.value = profile?.nativeBrowser || snapshot.engines.find(engine => engine.available)?.id || 'chrome';
   profileBrowser.disabled = !!profile;
+  profileRoute.value = profile?.proxy?.type || 'direct';
+  byId('profileHost').value = profile?.proxy?.host || '';
+  byId('profilePort').value = profile?.proxy?.port || '';
+  showProfileNetwork();
   byId('browserHelp').textContent = profile ? 'Để đổi trình duyệt, tạo hồ sơ mới.' :
     'Chọn một trình duyệt đã cài trên máy.';
   profileUrl.value = profile?.startUrl || '';
@@ -728,6 +745,10 @@ byId('profileForm').addEventListener('submit', async event => {
 
   const profile = {name,nativeBrowser:profileBrowser.value,startUrl,group:profileGroup.value.trim(),notes:profileNotes.value};
   if (editing) profile.id = editing.id;
+  if (profile.nativeBrowser === 'camoufox') {
+    profile.proxy = profileRoute.value === 'direct' ? {type:'direct'} :
+      {type:profileRoute.value,host:byId('profileHost').value.trim(),port:Number(byId('profilePort').value)};
+  }
   if (profileBlock.checked || typeof editing?.blockSitePermissions === 'boolean') {
     profile.blockSitePermissions = profileBlock.checked;
   }

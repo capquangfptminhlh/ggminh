@@ -25,7 +25,9 @@ function validateNativeLaunch(profile){
  if(fingerprint!==undefined&&(!fingerprint||fingerprint.mode!=='native'||Object.keys(fingerprint).length!==1))
   throw Error('Native browser profiles use the browser’s default identity settings.');
  const proxy=profile.proxy;
- if(profile.requiresProxySetup===true||
+ if(engineType==='camoufox' && proxy !== undefined && !profile.requiresProxySetup){
+  require('../native/proxyCheck').profileProxy(proxy);
+ } else if(profile.requiresProxySetup===true||
     proxy!==undefined&&(!proxy||Object.keys(proxy).some(key=>key!=='type')||
       proxy.type!==undefined&&proxy.type!=='direct'))
   throw Error('Native browser profiles require a direct connection without a proxy.');
@@ -206,7 +208,19 @@ class BrowserLauncher {
         throw error;
       }
     }
-    if(this.nativeOnly)return this.engineFactory.launchProfile(profile,{customUrl});
+    if(this.nativeOnly){
+      if(profile.nativeBrowser==='camoufox' && profile.proxy && profile.proxy.type!=='direct'){
+        const endpoint=require('../native/proxyCheck').profileProxy(profile.proxy);
+        const before=JSON.stringify(profile);
+        const probe=this.proxyProbe || require('./proxyLaunchPreflight').probeProxy;
+        const destination=startupUrls(profile,customUrl,true)[0];
+        if(await probe(endpoint,{destination})!==true)
+          throw Error('Không kết nối được proxy. Hồ sơ vẫn đóng.');
+        if(JSON.stringify(this.store.getProfile(profile.id))!==before || JSON.stringify(profile)!==before)
+          throw Error('Hồ sơ đã thay đổi khi kiểm tra proxy. Hãy mở lại.');
+      }
+      return this.engineFactory.launchProfile(profile,{customUrl});
+    }
     // Resolve provider using the saved per-profile selection. Never fallback
     // from a missing Camoufox release into a different browser engine.
     const proxy=profile.proxy||{type:'direct'};
@@ -303,7 +317,7 @@ class BrowserLauncher {
     // Apply Gecko proxy preferences after the credential gateway is ready.
 
     let gateway=null, peerGuard=null;
-    let effectiveProxy=this.nativeOnly?{type:'direct'}:profile.proxy || {type:'direct'};
+    let effectiveProxy=this.nativeOnly && engineType!=='camoufox' ? {type:'direct'} : profile.proxy || {type:'direct'};
     if(effectiveProxy.authProxyId){
       const proxyId=effectiveProxy.authProxyId;
       if(!this.proxyVault)throw Error('Kho mật khẩu proxy chưa được khởi tạo');
@@ -336,7 +350,9 @@ class BrowserLauncher {
     }
     const startUrls = startupUrls(profile,customUrl,this.nativeOnly);
     if (engine === 'gecko') {
-      updateGeckoProxy(profileDir, effectiveProxy, {nativeOnly:this.nativeOnly});
+      updateGeckoProxy(profileDir, effectiveProxy, {
+        nativeOnly:this.nativeOnly, nativeCamoufox:this.nativeOnly && engineType==='camoufox'
+      });
       if (!this.nativeOnly) applyGeckoIdentityPrefs(profileDir, profile);
       applyGeckoDownloadDir(profileDir, this.downloadsRoot, profile.id);
       applyGeckoSitePermissionDefaults(profileDir, profile.blockSitePermissions);

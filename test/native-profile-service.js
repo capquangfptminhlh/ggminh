@@ -46,6 +46,13 @@ async function verifyCamoufoxService(options) {
   assert.throws(() => service.saveProfile(input),/nhập engine/i);
   await camoufox.refreshAsync();
   const profile = service.saveProfile(input);
+  const proxy = {type:'http',host:'127.0.0.1',port:8118};
+  const update = {...input,id:profile.id};
+  assert.throws(() => service.saveProfile({...update,proxy:{...proxy,pass:'x'}}),/proxy/);
+  assert.throws(() => service.saveProfile({...update,proxy:{...proxy,port:0}}),/proxy/);
+  assert.deepEqual(service.saveProfile({...update,proxy}).proxy,proxy);
+  assert.deepEqual(service.saveProfile(update).proxy,proxy);
+  assert.equal(service.saveProfile({...update,proxy:{type:'direct'}}).proxy,undefined);
   assert.deepEqual(service.snapshot().engines.at(-1),{id:'camoufox',available:true});
   assert.equal(service.inspectProfile(profile.id).state,'uninitialized');
   const pending = service.startProfile(profile.id);
