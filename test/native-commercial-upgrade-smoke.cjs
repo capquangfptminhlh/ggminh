@@ -6,7 +6,7 @@ const {createHash}=require('node:crypto');
 const {_electron}=require('playwright-core');
 const asar=require('@electron/asar');
 const host=require('electron');
-const {verifyAdsProfile,verifyLocalCheck}=require('./native-commercial-clean-windows.cjs');
+const {verifyAdsProfile,verifyLocalCheck,selectWorkspace}=require('./native-commercial-clean-windows.cjs');
 const root=fs.realpathSync(process.argv[2]);
 const report=JSON.parse(fs.readFileSync(path.join(root,'candidate','out','native-package-evidence.json')));
 const work=fs.mkdtempSync(path.join(root,'isolated-'));
@@ -59,12 +59,14 @@ async function runApp(a,roaming,fn){
  } finally {await app.close()}
 }
 (async()=>{
- assert.equal(checked(baseline,'package.json').version,'5.9.1');
- assert.equal(checked(candidate,'package.json').version,'5.9.4');
+ const fromRC=process.argv[3]==='--from-local-rc';
+ const previous=fromRC?'5.9.4':'5.9.1';
+ assert.equal(checked(baseline,'package.json').version,previous);
+ assert.equal(checked(candidate,'package.json').version,'5.9.5');
  assert.equal(createHash('sha256').update(fs.readFileSync(candidate)).digest('hex'),report.asarSha256);
  assert.deepEqual(issuer(baseline),issuer(candidate));
  assert.equal(issuer(candidate).productId,product);
- console.log('PASS installer archives 5.9.1 and 5.9.4 use the same commercial issuer and product ID');
+ console.log('PASS installer archives '+previous+' and 5.9.5 use the same commercial issuer and product ID');
  let legacy,regular,hidden,id;
  await runApp(baseline,migration,async({v,p,save})=>{
   assert.equal(v.profiles.length,0);
@@ -72,10 +74,10 @@ async function runApp(a,roaming,fn){
   assert(id);
   regular=await save(profile);
   await verifyLocalCheck(p,regular,'uninitialized');
-  legacy=await save(ad);
-  hidden=await save({...profile,name:'\u200b'});
+  legacy=await save(fromRC ? {...ad,adsCustomerId:sample} : ad);
+  hidden=await save({...profile,name:fromRC?'Hồ sơ lưu trữ':'\u200b'});
   await p.evaluate(id=>window.lhm.trashProfile(id),hidden.id);
-  console.log('PASS 5.9.1 fresh trial, two active profiles and one legacy profile in trash');
+  console.log('PASS '+previous+' fresh trial, two active profiles and one profile in trash');
  });
  await runApp(candidate,migration,async({v,p,save,snapshot,data})=>{
   assert.equal(v.license.installationId,id);
@@ -85,12 +87,13 @@ async function runApp(a,roaming,fn){
    for(const k of ['name','startUrl','nativeBrowser','blockSitePermissions'])assert.equal(after[k],rec[k]);
   }
   assert.equal(v.trash[0].id,hidden.id);
+  if(fromRC) assert.equal(v.profiles.find(rec=>rec.id===legacy.id).adsCustomerId,sample);
   assert.equal(await p.innerText('#edition'),'Bản thương mại');
-  console.log('PASS 5.9.4 kept trial installation identity, profile IDs, settings and trash');
+  console.log('PASS 5.9.5 kept trial installation identity, profile IDs, settings and trash');
   await save({...profile,id:regular.id,name:'Hồ sơ kiểm tra'});
   await p.evaluate(id=>window.lhm.restoreProfile(id),hidden.id);
   await save({...profile,id:hidden.id,name:'Đã sửa tên'});
-  console.log('PASS other profiles editable with invisible legacy name, restore and rename');
+  console.log('PASS edit existing profile, restore and rename from trash');
   const linked=await save({...ad,id:legacy.id,adsCustomerId:sample});
   assert.equal(linked.adsCustomerId,sample);
   await assert.rejects(save({...ad,name:'Khách trùng',nativeBrowser:'chrome',adsCustomerId:sample}),/đã có hồ sơ/);
@@ -106,14 +109,22 @@ async function runApp(a,roaming,fn){
  });
  await runApp(candidate,clean,async({v,p,snapshot,data})=>{
   assert.notEqual(v.license.installationId,id);assert.equal(v.profiles.length+v.trash.length,0);
+  await selectWorkspace(p,'licenseHeading');
+  assert.equal(await p.inputValue('#installationId'),v.license.installationId);
+  assert(await p.isHidden('#profileHeading'));
+  await selectWorkspace(p,'engineHeading');
+  assert(await p.isHidden('#licenseToken'));
+  await p.waitForSelector('#runIsolation');
   assert(await p.isDisabled('#runIsolation'));
   await p.evaluate(()=>window.lhm.runIsolation());
   await p.waitForTimeout(1800);
   assert.equal((await p.evaluate(()=>window.lhm.isolationStatus())).status,'error');
   assert.equal((await snapshot()).active.length,0);
+  await selectWorkspace(p,'profileHeading');
+  assert(await p.isHidden('#runIsolation'));
   await verifyAdsProfile(p,data);
   console.log('PASS commercial Ads user interface, duplicate rejection and pre-launch cancellation');
-  console.log('PASS fresh 5.9.4 trial, no engine, storage test unavailable without imported Camoufox');
+  console.log('PASS fresh 5.9.5 trial, working section navigation, storage test unavailable without imported Camoufox');
  });
  console.log('Scope: original installer ASARs in an isolated Electron host. No NSIS install, paid activation or live account.');
 })().finally(()=>{

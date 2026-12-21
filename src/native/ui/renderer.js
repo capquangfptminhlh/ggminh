@@ -121,6 +121,12 @@ function formatDate(value) {
   return Number.isNaN(date.valueOf()) ? '—' : dateFormatter.format(date);
 }
 
+const rowIcons = {
+  edit:'M4 16 16.5 3.5a2 2 0 0 1 3 0l1 1a2 2 0 0 1 0 3L8 20l-5 1zM14.5 5.5l4 4',
+  inspect:'m12 2 8 3v6c0 5-3.8 8.7-8 11-4.2-2.3-8-6-8-11V5l8-3Zm-3 10 2 2 4-5',
+  backup:'M3 4h18v5H3zM5 9v11h14V9M9 13h6',
+  trash:'M3 6h18M9 6V3h6v3M5 6l1 14h12l1-14M10 10v6m4-6v6'
+};
 function makeButton(label, action, profile, callback, { disabled = false, danger = false } = {}) {
   const button = text('button', label, danger ? 'button danger' : 'button');
   button.type = 'button';
@@ -128,6 +134,18 @@ function makeButton(label, action, profile, callback, { disabled = false, danger
   button.dataset.action = action;
   button.disabled = disabled;
   button.setAttribute('aria-label', label + ' · ' + profile.name);
+  if (rowIcons[action]) {
+    const ns = 'http://www.w3.org/2000/svg';
+    const icon = document.createElementNS(ns,'svg');
+    const path = document.createElementNS(ns,'path');
+    path.setAttribute('d',rowIcons[action]);
+    icon.setAttribute('viewBox','0 0 24 24');
+    icon.setAttribute('aria-hidden','true');
+    icon.append(path);
+    button.dataset.hint = action === 'inspect' ? 'Kiểm tra lưu trữ' : label;
+    button.classList.add('icon-action');
+    button.replaceChildren(icon,text('span',label,'visually-hidden'));
+  }
   button.addEventListener('click', callback);
   return button;
 }
@@ -272,14 +290,15 @@ function renderProfiles() {
     const name = text('p', profile.name, 'profile-name');
     name.title = profile.name;
     const details = text('p', '', 'profile-meta');
-    details.append(text('span', browserNames[profile.nativeBrowser]));
+    const engineName = browserNames[profile.nativeBrowser];
+    details.append(text('span', engineName, 'inline-browser'));
     const group = groupName(profile);
     if (group) {
       const badge = text('span', group, 'profile-group');
       badge.title = group;
       details.append(badge);
     }
-    identityText.append(name,details,url);
+    identityText.append(name,url,details);
     if (profile.notes?.trim()) {
       const note = text('p', profile.notes.trim(), 'profile-note');
       note.title = profile.notes;
@@ -292,8 +311,11 @@ function renderProfiles() {
     checkbox.setAttribute('aria-label', 'Chọn hồ sơ ' + profile.name);
     checkbox.checked = selectedProfiles.has(profile.id);
     checkbox.disabled = bulkApplying.size > 0 || !selectableProfiles.has(profile.id);
-    identity.append(checkbox,browserMark(profile.nativeBrowser, engine?.icon), identityText);
-    row.append(identity);
+    identity.append(checkbox,identityText);
+    const engineCell = text('div','','row-browser');
+    engineCell.append(browserMark(profile.nativeBrowser,engine?.icon),
+      text('span',engineName.replace(/^(Google|Microsoft|Mozilla) /,'')));
+    row.append(identity,engineCell);
     const [status, tone] = displayState(session);
     const stateLabel = !session && unavailable ? 'Chưa cài trình duyệt' : status;
     const state = text('span', busy ? 'Đang xử lý' : stateLabel, 'profile-state');
@@ -333,17 +355,20 @@ function renderProfiles() {
   const isFiltered = Boolean(term || group || browser) || profileFilter !== 'all';
   resultCount.textContent = isFiltered ? profiles.length + ' / ' + total + ' hồ sơ' : total + ' hồ sơ';
   resultCount.hidden = !isFiltered;
+  resultCount.parentElement.hidden = !isFiltered;
   byId('totalProfileCount').textContent = total;
   const openCount = snapshot.profiles.filter(profile => sessions.has(profile.id)).length;
   byId('activeCount').textContent = openCount;
   byId('closedCount').textContent = total - openCount;
   const empty = byId('emptyProfiles');
   const emptyMessages = {
-    all: 'Chưa có hồ sơ. Chọn Tạo hồ sơ để bắt đầu.',
+    all: 'Tạo hồ sơ đầu tiên của bạn',
     active: 'Không có hồ sơ đang mở.',
     closed: 'Không có hồ sơ đã đóng.',
   };
-  empty.hidden = profiles.length > 0;
+  byId('emptyPanel').hidden = empty.hidden = profiles.length > 0;
+  byId('emptyHelp').hidden = byId('firstAds').hidden = isFiltered || total !== 0;
+  document.querySelector('.profile-columns').hidden = !profiles.length;
   empty.textContent = term || group || browser ? 'Không tìm thấy hồ sơ khớp.' : emptyMessages[profileFilter];
 }
 
@@ -439,6 +464,18 @@ function renderLicense() {
   const licenseState = byId('licenseState');
   licenseState.textContent = blockedReason || labels[license.state] || 'Chưa kích hoạt';
   licenseState.dataset.attention = String(!['trial', 'active', 'licensed'].includes(license.state));
+  const quota = byId('quotaBar');
+  const used = snapshot.profiles.length;
+  const limited = Number.isFinite(license.maxProfiles) && license.maxProfiles > 0;
+  byId('quotaPlan').textContent = license.state === 'licensed' || license.state === 'active'
+    ? (plans[license.plan] || licenseState.textContent) : licenseState.textContent;
+  byId('quotaPlan').dataset.attention = licenseState.dataset.attention;
+  byId('quotaValue').textContent = limited ? used + ' / ' + license.maxProfiles : String(used);
+  quota.hidden = !limited;
+  if (limited) {
+    quota.max = license.maxProfiles;
+    quota.value = used;
+  }
   byId('licensePlan').textContent = plans[license.plan] || license.plan || '—';
   byId('licenseExpires').textContent = formatDate(license.expiresAt);
   byId('licenseLimit').textContent = Number.isFinite(license.maxProfiles) ? String(license.maxProfiles) : '—';
@@ -575,7 +612,7 @@ function renderEngines() {
   }));
   const camoufox = engines.get('camoufox');
   const available = camoufox?.available === true;
-  camoufoxState.textContent = available ? 'Có sẵn' : camoufox ? 'Chưa nhập engine' : 'Chưa hỗ trợ';
+  camoufoxState.textContent = available ? 'Có sẵn' : camoufox ? 'Chưa nhập gói' : 'Chưa hỗ trợ';
   camoufoxState.dataset.ready = String(available);
   camoufoxOption.disabled = !available;
   camoufoxInstall.hidden = !camoufox;
@@ -902,6 +939,7 @@ function openEditor(profile = null) {
   showAdsFields();
   profileGroup.value = profile ? groupName(profile) : '';
   profileNotes.value = profile?.notes || '';
+  byId('notesDetails').open = !!profileNotes.value;
   profileBlock.checked = profile?.blockSitePermissions === true;
   feedback(profileFeedback, '');
   profileDialog.showModal();
@@ -978,6 +1016,11 @@ profileDialog.addEventListener('cancel', event => {
   if (saving) event.preventDefault();
 });
 byId('newProfile').addEventListener('click', () => openEditor());
+byId('firstAds').addEventListener('click', () => {
+  openEditor();
+  byId('googleAdsPreset').click();
+  profileName.focus();
+});
 byId('skipLink').addEventListener('click', event => {
   event.preventDefault();
   byId('workspace').focus();
@@ -1087,15 +1130,35 @@ viewTrash.addEventListener('click', () => {
 });
 trashDetails.addEventListener('toggle', () => viewTrash.setAttribute('aria-expanded', String(trashDetails.open)));
 const railLinks = [...document.querySelectorAll('.rail-nav a')];
-function renderRailLocation() {
+let focusSearch = false;
+function renderRailLocation(event) {
   const current = railLinks.find(link => link.hash === window.location.hash) || railLinks[0];
   for (const link of railLinks) {
+    byId(link.hash.slice(1)).closest('section').hidden = link !== current;
     if (link === current) link.setAttribute('aria-current', 'location');
     else link.removeAttribute('aria-current');
+  }
+  if (event) {
+    window.scrollTo(0,0);
+    if (focusSearch && current === railLinks[0]) search.focus();
+    else byId(current.hash.slice(1)).focus({preventScroll:true});
+    focusSearch = false;
   }
 }
 window.addEventListener('hashchange', renderRailLocation);
 renderRailLocation();
+document.addEventListener('keydown',event => {
+  if (!event.ctrlKey || event.altKey || event.shiftKey || event.key.toLowerCase() !== 'k' ||
+      document.querySelector('dialog[open]')) return;
+  event.preventDefault();
+  if (byId('profileHeading').closest('section').hidden) {
+    focusSearch = true;
+    window.location.hash = railLinks[0].hash;
+  } else {
+    search.focus();
+    search.select();
+  }
+});
 
 const motionPreference = window.matchMedia('(prefers-reduced-motion: reduce)');
 let profileListMotion;
@@ -1103,6 +1166,14 @@ motionPreference.addEventListener('change', () => {
   if (motionPreference.matches) profileListMotion?.cancel();
 });
 const profileFilterButtons = [...document.querySelectorAll('[data-profile-filter]')];
+byId('resetFilters').addEventListener('click', () => {
+  search.value = groupFilter.value = browserFilter.value = '';
+  profileFilter = 'all';
+  for (const button of profileFilterButtons)
+    button.setAttribute('aria-pressed',String(button.dataset.profileFilter === profileFilter));
+  renderProfiles();
+  search.focus();
+});
 for (const button of profileFilterButtons) {
   button.addEventListener('click', () => {
     const next = button.dataset.profileFilter;

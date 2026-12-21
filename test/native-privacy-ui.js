@@ -38,6 +38,10 @@ test('Native isolation UI handles missing engine, cancellation, failures and ver
   });
   const url = pathToFileURL(path.resolve(__dirname,'../src/native/ui/index.html'));
   await page.goto(url.href);
+  const openEngines = () => page.click('.rail-nav a[href="#engineHeading"]');
+  await openEngines();
+  await page.waitForSelector('#runIsolation');
+  assert(await page.isHidden('#profileHeading'));
   const status = value => page.waitForFunction(expected =>
     document.querySelector('#isolationResult').dataset.status === expected, value);
   const setResult = state => page.evaluate(value => { window.result = value; }, state);
@@ -54,7 +58,12 @@ test('Native isolation UI handles missing engine, cancellation, failures and ver
   assert(await run.isDisabled());
   assert(await cancel.isEnabled());
   assert.match(await message(), /xác minh/);
+  await page.click('.rail-nav a[href="#profileHeading"]');
+  await page.waitForSelector('#profileHeading');
+  assert(await run.isHidden());
   await setResult({status:'running',stage:'restart',completed:5,valuesChecked:40});
+  await openEngines();
+  await cancel.waitFor();
   await page.waitForFunction(() => document.querySelector('#isolationProgress').value === 5);
   assert.match(await summary(),/40\/56/);
   assert.match(await message(),/mở lại/);

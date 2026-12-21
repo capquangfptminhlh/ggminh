@@ -4,11 +4,11 @@ on:
   workflow_dispatch:
     inputs:
       release_id:
-        description: Numeric GitHub release ID of the unpublished lhm-native-v5.9.4 draft
+        description: Numeric GitHub release ID of the unpublished lhm-native-v5.9.5 draft
         type: string
         required: true
       installer_sha256:
-        description: SHA-256 of the commercial 5.9.4 installer from local build evidence
+        description: SHA-256 of the commercial 5.9.5 installer from local build evidence
         type: string
         required: true
 
@@ -25,7 +25,7 @@ jobs:
     runs-on: windows-2022
     timeout-minutes: 40
     env:
-      LHM_ACCEPTANCE_TAG: lhm-native-v5.9.4
+      LHM_ACCEPTANCE_TAG: lhm-native-v5.9.5
       LHM_ACCEPTANCE_RELEASE_ID: ${{ inputs.release_id }}
       LHM_ACCEPTANCE_SHA256: ${{ inputs.installer_sha256 }}
 
@@ -50,7 +50,7 @@ jobs:
       - name: Verify profile backup transactions, local Ads checks and packaging
         shell: pwsh
         run: |
-          node --test test/native-profile-backups.js test/native-ads-profiles.js test/native-ads-workspace.js test/native-isolation-probe.js test/native-session-isolation.js test/native-privacy-ui.js
+          node --test test/native-profile-backups.js test/native-ads-profiles.js test/native-ads-workspace.js test/native-isolation-probe.js test/native-session-isolation.js test/native-privacy-ui.js test/native-workspace-navigation.js
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           node test/native-profile-service.js
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
@@ -68,7 +68,7 @@ jobs:
           if ($release.isDraft -ne $true -or $release.tagName -cne $env:LHM_ACCEPTANCE_TAG -or
             [string]$release.databaseId -cne $env:LHM_ACCEPTANCE_RELEASE_ID) { throw 'Candidate must match the unpublished draft' }
           $target = Join-Path $env:RUNNER_TEMP 'lhm-native-payload'
-          $name = 'LHM-Browser-Native-5.9.4-Setup-x64.exe'
+          $name = 'LHM-Browser-Native-5.9.5-Setup-x64.exe'
           gh release download $env:LHM_ACCEPTANCE_TAG --repo $env:GITHUB_REPOSITORY --dir $target `
             --pattern $name --pattern 'SHA256SUMS'
           if ($LASTEXITCODE -ne 0) { throw 'Draft installer download failed' }

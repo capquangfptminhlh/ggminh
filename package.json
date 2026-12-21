@@ -1,6 +1,6 @@
 {
   "name": "power-browser",
-  "version": "5.9.4",
+  "version": "5.9.5",
   "description": "LHM Ads Browser local-first profile operations, Proxy Center and approval-gated Automation Studio",
   "main": "main.js",
   "scripts": {

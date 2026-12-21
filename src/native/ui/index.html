@@ -11,94 +11,79 @@
 <body>
   <a id="skipLink" class="skip-link" href="#workspace">Đến nội dung chính</a>
   <header class="app-header">
-    <div class="header-inner">
-      <div class="brand"><span class="brand-mark" aria-hidden="true">LH</span><span>LHM Browser</span></div>
-      <nav class="rail-nav" aria-label="Điều hướng chính">
-        <a href="#profileHeading" aria-current="location"><span class="rail-icon icon-profiles" aria-hidden="true"></span>Hồ sơ</a>
-        <a href="#activityHeading"><span class="rail-icon icon-activity" aria-hidden="true"></span>Nhật ký</a>
-        <a href="#licenseHeading"><span class="rail-icon icon-license" aria-hidden="true"></span>Giấy phép</a>
-        <a href="#engineHeading"><span class="rail-icon icon-engine" aria-hidden="true"></span>Trình duyệt</a>
-        <a href="#proxyHeading" data-page="proxy"><span class="rail-icon icon-proxy" aria-hidden="true"></span>Proxy</a>
-      </nav>
-      <div class="header-status">
-        <span id="edition" class="edition" hidden></span>
-        <span id="connectionStatus" class="muted" role="status">Đang tải dữ liệu cục bộ…</span>
-      </div>
+    <div class="brand">
+      <svg viewBox="0 0 38 38" aria-hidden="true"><rect width="38" height="38" rx="11" fill="#735dfb"/><path d="m8 13 11-6 11 6-11 6z" fill="white"/><path d="m8 19 11 6 11-6M8 25l11 6 11-6" fill="none" stroke="white" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      <span>LHM Browser</span>
+    </div>
+    <nav class="rail-nav" aria-label="Điều hướng chính">
+      <span class="nav-label">Quản lý</span>
+        <a href="#profileHeading"><svg class="glyph" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M5 3h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2ZM3 9h18M7 6h.01M10 6h.01M9 9v12"/></svg>Hồ sơ</a>
+        <a href="#activityHeading"><svg class="glyph" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M3 5v5h5M3.5 10A9 9 0 1 1 4 16M12 7v5l3 2"/></svg>Nhật ký</a>
+<span class="nav-label">Công cụ</span>
+        <a href="#engineHeading"><svg class="glyph" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M21.5 12a9.5 9.5 0 1 1-19 0 9.5 9.5 0 0 1 19 0ZM2.5 12h19M12 2.5c5 4.5 5 14.5 0 19-5-4.5-5-14.5 0-19Z"/></svg>Trình duyệt</a>
+        <a href="#proxyHeading"><svg class="glyph" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M9 3h6v5H9zM2 16h7v5H2zm13 0h7v5h-7zM12 8v4m-6.5 4v-4h13v4"/></svg>Proxy</a>
+<span class="nav-label">Tài khoản</span>
+        <a href="#licenseHeading"><svg class="glyph" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="m12 2 8 3v6c0 5-3.8 8.7-8 11-4.2-2.3-8-6-8-11V5l8-3Zm-3 10 2 2 4-5"/></svg>Giấy phép</a>
+    </nav>
+    <div class="header-status">
+      <a href="#licenseHeading" class="quota" aria-label="Xem giấy phép và giới hạn hồ sơ">
+        <strong id="quotaPlan">Giấy phép</strong>
+        <span class="quota-data"><span>Hồ sơ</span><span id="quotaValue">—</span></span>
+        <progress id="quotaBar" max="1" value="0" aria-label="Hồ sơ đang sử dụng"></progress>
+      </a>
+      <span id="edition" class="edition" hidden></span>
+      <span class="connection"><svg class="glyph" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M3 4h18v13H3zM8 21h8m-4-4v4"/></svg><span id="connectionStatus" role="status">Đang tải…</span></span>
     </div>
   </header>
-
   <main class="workspace" id="workspace" tabindex="-1">
-    <div class="workspace-overview">
-      <header class="main-heading">
-        <div class="heading-copy">
-          <h1>Hồ sơ trình duyệt</h1>
-          <p>Quản lý phiên duyệt và dữ liệu riêng của từng hồ sơ trên máy này.</p>
-          <button id="newProfile" class="button primary" type="button" disabled>Tạo hồ sơ</button>
-        </div>
-        <img class="overview-illustration" src="assets/profile-workspace.png" alt="" aria-hidden="true" width="1536" height="1024">
-      </header>
-
-      <dl class="workspace-metrics" aria-label="Tổng quan hồ sơ trình duyệt">
-        <div class="metric metric-profiles">
-          <dt>Tổng hồ sơ</dt>
-          <dd id="totalProfileCount">—</dd>
-          <span class="metric-symbol" aria-hidden="true"></span>
-        </div>
-        <div class="metric metric-active">
-          <dt>Đang mở</dt>
-          <dd id="activeCount">—</dd>
-          <span class="metric-symbol" aria-hidden="true"></span>
-        </div>
-        <div class="metric metric-closed">
-          <dt>Đã đóng</dt>
-          <dd id="closedCount">—</dd>
-          <span class="metric-symbol" aria-hidden="true"></span>
-        </div>
-        <div class="metric metric-trash">
-          <dt>Thùng rác</dt>
-          <dd id="trashMetric">—</dd>
-          <span class="metric-symbol" aria-hidden="true"></span>
-        </div>
-      </dl>
-    </div>
-
     <div class="workspace-grid">
-      <section class="panel profiles-panel" aria-labelledby="profileHeading">
-        <div class="panel-header profile-header">
-          <h2 id="profileHeading" tabindex="-1">Danh sách hồ sơ</h2>
-          <label class="search" for="searchProfiles">
-            <span class="visually-hidden">Tìm tên, mã Google Ads, nhóm hoặc ghi chú</span>
-            <input id="searchProfiles" type="search" autocomplete="off" placeholder="Tìm tên, mã Google Ads, nhóm…">
-          </label>
-        </div>
+      <section class="profiles-panel" aria-labelledby="profileHeading">
+        <header class="main-heading">
+          <h1 id="profileHeading" tabindex="-1">Hồ sơ trình duyệt</h1>
+          <button id="newProfile" class="button primary" type="button" disabled><svg class="glyph" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14M5 12h14"/></svg>Tạo hồ sơ</button>
+        </header>
         <div class="profile-toolbar">
           <div class="profile-filters" role="group" aria-label="Lọc theo trạng thái">
-            <button type="button" data-profile-filter="all" aria-pressed="true">Tất cả</button>
-            <button type="button" data-profile-filter="active" aria-pressed="false">Đang mở</button>
-            <button type="button" data-profile-filter="closed" aria-pressed="false">Đã đóng</button>
+            <button type="button" data-profile-filter="all" aria-pressed="true">Tất cả <span id="totalProfileCount">—</span></button>
+            <button type="button" data-profile-filter="active" aria-pressed="false">Đang mở <span id="activeCount">—</span></button>
+            <button type="button" data-profile-filter="closed" aria-pressed="false">Đã đóng <span id="closedCount">—</span></button>
           </div>
-          <button id="viewTrash" class="toolbar-trash" type="button" aria-controls="trashDetails" aria-expanded="false">Thùng rác</button>
-          <p id="profileCount" class="result-count muted" role="status" hidden></p>
+          <button id="viewTrash" class="toolbar-trash" type="button" aria-controls="trashDetails" aria-expanded="false"><svg class="glyph" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18M9 6V3h6v3M5 6l1 14h12l1-14M10 10v6m4-6v6"/></svg>Thùng rác <span id="trashMetric">—</span></button>
         </div>
+        <details id="trashDetails" class="panel trash">
+          <summary>Thùng rác <span id="trashCount" class="muted"></span></summary>
+          <p id="emptyTrash" class="muted">Thùng rác trống.</p>
+          <ul id="trashList" class="profile-list trash-list" aria-label="Hồ sơ trong thùng rác"></ul>
+        </details>
+        <div class="panel profile-body">
         <div class="profile-refinements" role="group" aria-label="Lọc và sắp xếp hồ sơ">
-          <label for="groupFilter">Nhóm
-            <select id="groupFilter"><option value="">Tất cả nhóm</option></select>
+          <label class="search" for="searchProfiles"><svg class="glyph" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M17.5 10.5a7 7 0 1 1-14 0 7 7 0 0 1 14 0Zm-2 5 5.5 5.5"/></svg>
+            <span class="visually-hidden">Tìm tên, mã Google Ads, nhóm hoặc ghi chú</span>
+            <input id="searchProfiles" type="search" autocomplete="off" aria-keyshortcuts="Control+k" placeholder="Tìm hồ sơ, mã Ads, nhóm…">
+            <kbd>Ctrl K</kbd>
           </label>
-          <label for="browserFilter">Trình duyệt
-            <select id="browserFilter">
+          <label for="groupFilter" class="select-wrap"><svg class="glyph" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6a2 2 0 0 1 2-2h5l2 3h7a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2ZM3 10h18"/></svg><span class="visually-hidden">Nhóm</span>
+            <select id="groupFilter" title="Nhóm"><option value="">Tất cả nhóm</option></select><svg class="glyph" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg>
+          </label>
+          <label for="browserFilter" class="select-wrap"><svg class="glyph" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M21.5 12a9.5 9.5 0 1 1-19 0 9.5 9.5 0 0 1 19 0ZM2.5 12h19M12 2.5c5 4.5 5 14.5 0 19-5-4.5-5-14.5 0-19Z"/></svg><span class="visually-hidden">Trình duyệt</span>
+            <select id="browserFilter" title="Trình duyệt">
               <option value="">Tất cả trình duyệt</option>
               <option value="chrome">Google Chrome</option>
               <option value="edge">Microsoft Edge</option>
               <option value="firefox">Mozilla Firefox</option>
               <option value="camoufox">Camoufox</option>
-            </select>
+            </select><svg class="glyph" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg>
           </label>
-          <label for="profileSort">Sắp xếp
-            <select id="profileSort">
+          <label for="profileSort" class="select-wrap"><svg class="glyph" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M7 3v17m-4-4 4 4 4-4M17 21V4m-4 4 4-4 4 4"/></svg><span class="visually-hidden">Sắp xếp</span>
+            <select id="profileSort" title="Sắp xếp">
               <option value="recent">Mới cập nhật</option>
               <option value="name">Tên A–Z</option>
-            </select>
+            </select><svg class="glyph" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg>
           </label>
+        </div>
+        <div class="filter-result" hidden>
+          <p id="profileCount" class="result-count muted" role="status" hidden></p>
+          <button id="resetFilters" type="button" class="link-button">Xóa bộ lọc</button>
         </div>
         <div id="bulkToolbar" class="bulk-toolbar" aria-label="Thao tác với hồ sơ đã chọn" hidden>
           <p id="selectionCount" role="status"></p>
@@ -112,22 +97,35 @@
         <div class="profile-columns">
           <label class="select-all-label">
             <input id="selectAllProfiles" type="checkbox" aria-label="Chọn tất cả hồ sơ đã đóng trong kết quả" disabled>
-            <span>Tên và trình duyệt</span>
+            <span>Tên hồ sơ</span>
           </label>
+          <span class="browser-column">Trình duyệt</span>
           <span>Trạng thái</span>
           <span>Thao tác</span>
         </div>
         <ul id="profileList" class="profile-list" aria-labelledby="profileHeading"></ul>
-        <p id="emptyProfiles" class="empty">Đang tải hồ sơ…</p>
+        <div class="empty-state" id="emptyPanel">
+          <svg class="empty-art" aria-hidden="true" viewBox="0 0 184 118" fill="none">
+            <ellipse cx="91" cy="105" rx="69" ry="6" fill="#e9eaff"/>
+            <g transform="rotate(-11 84 62)"><rect x="35" y="18" width="110" height="76" rx="10" fill="#dedaff" stroke="#c8c2fd" stroke-width="1.4"/></g>
+            <rect x="41" y="22" width="111" height="78" rx="10" fill="#fff" stroke="#a296f3" stroke-width="2"/>
+            <path d="M42 38h109" stroke="#cbc5fa" stroke-width="1.5"/>
+            <g fill="#8674ed"><circle cx="52" cy="30" r="2"/><circle cx="59" cy="30" r="2"/><circle cx="66" cy="30" r="2"/></g>
+            <circle cx="70" cy="68" r="16" fill="#eeedff"/><circle cx="70" cy="63" r="5" fill="#8877ec"/><path d="M60 78a10 9 0 0 1 20 0q-10 8-20 0Z" fill="#8877ec"/>
+            <path d="M95 61h39M95 70h28M95 79h22" stroke="#d7d5f3" stroke-width="4" stroke-linecap="round"/>
+            <circle cx="145" cy="90" r="18" fill="#6351e6" stroke="#fff" stroke-width="3"/><path d="M145 83v14m-7-7h14" stroke="#fff" stroke-width="2.7" stroke-linecap="round"/>
+            <path d="M18 46h10m-5-5v10m133-38h9m-4.5-4.5v9" stroke="#9585ff" stroke-width="2" stroke-linecap="round"/><circle cx="23" cy="80" r="3" fill="#73cfb9"/>
+          </svg>
+          <p id="emptyProfiles">Đang tải hồ sơ…</p>
+          <p id="emptyHelp" class="muted" hidden>Mỗi hồ sơ có cookie và dữ liệu trang web riêng.</p>
+          <button id="firstAds" class="button" type="button" hidden>Tạo hồ sơ Google Ads</button>
+        </div>
+        </div>
 
-        <details id="trashDetails" class="trash">
-          <summary>Thùng rác <span id="trashCount" class="muted"></span></summary>
-          <p id="emptyTrash" class="muted">Thùng rác trống.</p>
-          <ul id="trashList" class="profile-list trash-list" aria-label="Hồ sơ trong thùng rác"></ul>
-        </details>
+
       </section>
 
-      <section class="panel activity-panel" aria-labelledby="activityHeading">
+      <section hidden class="panel activity-panel" aria-labelledby="activityHeading">
         <div class="panel-header activity-header">
           <h2 id="activityHeading" tabindex="-1">Nhật ký thao tác</h2>
           <label for="activityFilter" class="activity-filter">
@@ -148,9 +146,9 @@
         </div>
       </section>
 
-      <aside class="sidebar" aria-labelledby="settingsHeading">
-        <h2 id="settingsHeading" class="settings-heading">Cài đặt</h2>
-        <section class="panel license-panel" aria-labelledby="licenseHeading">
+      <div class="sidebar">
+
+        <section hidden class="panel license-panel" aria-labelledby="licenseHeading">
           <div class="panel-header">
             <h2 id="licenseHeading" tabindex="-1">Giấy phép</h2>
             <p id="licenseState" class="license-state">Đang kiểm tra…</p>
@@ -175,7 +173,7 @@
           <p id="licenseFeedback" class="feedback" role="status" aria-live="polite"></p>
         </section>
 
-        <section class="panel browser-panel" aria-labelledby="engineHeading">
+        <section hidden class="panel browser-panel" aria-labelledby="engineHeading">
           <div class="panel-header">
             <div class="browser-panel-heading">
               <h2 id="engineHeading" tabindex="-1">Trình duyệt trên máy</h2>
@@ -190,7 +188,7 @@
               </span>
               <span>Camoufox</span>
             </span>
-            <span id="camoufoxState" class="engine-availability">Chưa nhập engine</span>
+            <span id="camoufoxState" class="engine-availability">Chưa nhập gói</span>
           </div>
           <div id="camoufoxInstall" class="engine-install" hidden>
             <button id="importCamoufox" type="button" class="button" disabled>Nhập gói Camoufox</button>
@@ -210,7 +208,7 @@
             </div>
           </section>
         </section>
-        <section id="proxyPanel" class="panel proxy-panel" aria-labelledby="proxyHeading">
+        <section id="proxyPanel" hidden class="panel proxy-panel" aria-labelledby="proxyHeading">
           <div class="panel-header">
             <h2 id="proxyHeading" tabindex="-1">Kiểm tra proxy</h2>
             <p id="proxyScope" class="field-help">Thử mở đường hầm đến example.com:443 qua proxy. Thông tin đăng nhập chỉ dùng cho lần thử này.</p>
@@ -244,7 +242,7 @@
             <p id="proxyFeedback" class="feedback" role="status" aria-live="polite" aria-atomic="true"></p>
           </form>
         </section>
-      </aside>
+      </div>
     </div>
   </main>
 
@@ -253,7 +251,7 @@
       <h2 id="formTitle">Tạo hồ sơ</h2>
       <div class="field">
         <label for="profileName">Tên hồ sơ</label>
-        <input id="profileName" maxlength="160" required autocomplete="off" autofocus>
+        <input id="profileName" placeholder="Ví dụ: Cửa hàng Hà Nội" maxlength="160" required autocomplete="off" autofocus>
       </div>
       <div class="profile-form-options">
         <div class="field">
@@ -297,16 +295,17 @@
           <p class="field-help">Chỉ dùng proxy không cần đăng nhập. Nếu kiểm tra kết nối thất bại, hồ sơ sẽ không mở.</p>
         </div>
       </div>
-      <div class="field profile-notes-field">
-        <label for="profileNotes">Ghi chú</label>
-        <textarea id="profileNotes" maxlength="2000" rows="3"></textarea>
-      </div>
+      <details id="notesDetails" class="profile-notes-field">
+        <summary>Ghi chú <span class="muted">(tùy chọn)</span></summary>
+        <label class="visually-hidden" for="profileNotes">Ghi chú</label>
+        <textarea id="profileNotes" placeholder="Ghi chú cho hồ sơ này" maxlength="2000" rows="2"></textarea>
+      </details>
       <div class="privacy-field">
         <label class="check-label" for="profileBlock">
           <input id="profileBlock" name="blockSitePermissions" type="checkbox" aria-describedby="permissionHelp">
           <span>Chặn mặc định vị trí, camera và micrô</span>
         </label>
-        <p id="permissionHelp" class="field-help">Áp dụng lần tới khi mở hồ sơ. Ngoại lệ của từng trang vẫn được giữ. Sau khi bật, bỏ chọn để trình duyệt hỏi với yêu cầu mới.</p>
+        <p id="permissionHelp" class="field-help">Áp dụng từ lần mở tiếp theo. Các ngoại lệ đã đặt cho từng trang vẫn được giữ.</p>
       </div>
       <p id="profileFormFeedback" class="feedback" role="status" aria-live="polite"></p>
       <div class="dialog-actions">

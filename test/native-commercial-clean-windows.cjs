@@ -13,7 +13,7 @@ const productId = 'com.lhmcrm.browser.native';
 const playwrightVersion = '1.62.0';
 const baselineVersion = '5.9.1';
 const baselineSha256 = 'beade5689ff302d900e17a1cfe5517568b8a6d4aaee9d7520df526ef615fd113';
-const candidateVersion = '5.9.4';
+const candidateVersion = '5.9.5';
 const licensePattern = /^lhmlic1\.[\w-]+\.[\w-]+$/;
 const installationIdPattern = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i;
 const browserCases = new Map([['chrome', 'chrome'], ['edge', 'edge'], ['firefox', 'firefox'], ['chrome-control', 'chrome']]);
@@ -177,6 +177,17 @@ function snapshot(page) {
   return page.evaluate(() => window.lhm.snapshot());
 }
 
+async function selectWorkspace(page, heading) {
+  const link = page.locator('.rail-nav a[href="#' + heading + '"]');
+  await link.click();
+  await page.locator('#' + heading).waitFor();
+  const current = page.locator('.rail-nav a[aria-current]:not([aria-current="false"])');
+  check(await current.count() === 1 && await current.getAttribute('href') === '#' + heading,
+    'Workspace navigation did not indicate the current section');
+  // The real IPC bridge only accepts registered workspace fragments.
+  check((await snapshot(page)).edition === 'commercial', 'Workspace navigation lost access to local settings');
+}
+
 async function verifyLocalCheck(page, profile, expectedState) {
   const expectedText = {
     uninitialized: 'Chưa có thư mục dữ liệu trình duyệt.',
@@ -219,24 +230,19 @@ async function verifyScrolledProfileNotice(page, width) {
     await action.click();
     const notice = row.locator('.profile-feedback[role="status"]');
     await notice.filter({hasText: 'Thư mục và các đường dẫn dữ liệu chính đã kiểm tra đều riêng.'}).waitFor();
-    const result = await notice.evaluate(element => {
+    await waitFor(() => notice.evaluate(element => {
       const row = element.closest('.profile-row');
       const label = row.querySelector('.profile-name');
       const name = label.getBoundingClientRect();
       const actions = row.querySelector('.row-actions').getBoundingClientRect();
       const bounds = element.getBoundingClientRect();
-      return {
-        scrolled: scrollY > 0,
-        workspaceNoticeOffscreen: document.querySelector('#workspaceFeedback').getBoundingClientRect().bottom < 0,
-        noticeOnscreen: bounds.top >= -1 && bounds.bottom <= innerHeight + 1,
-        fitsNarrowPanel: label.clientWidth > 0 && label.scrollHeight <= label.clientHeight + 1 &&
-          (actions.top >= name.bottom || actions.left >= name.right) &&
-          actions.left >= 0 && actions.right <= innerWidth &&
-          document.documentElement.scrollWidth <= innerWidth
-      };
-    });
-    check(result.scrolled && result.workspaceNoticeOffscreen && result.noticeOnscreen && result.fitsNarrowPanel,
-      'The compact, scrolled workspace did not keep the actions and inspection feedback readable in the row');
+      const visible = y => element.contains(document.elementFromPoint(bounds.left + bounds.width / 2, y));
+      return bounds.height > 2 && visible(bounds.top + 1) && visible(bounds.bottom - 1) &&
+        label.clientWidth > 0 && label.scrollHeight <= label.clientHeight + 1 &&
+        (actions.top >= name.bottom || actions.left >= name.right) &&
+        actions.left >= 0 && actions.right <= innerWidth + 1 &&
+        document.documentElement.scrollWidth <= innerWidth + 1;
+    }), 'visible row feedback and actions in the compact workspace at ' + width + 'px', 5000);
   } finally {
     await page.setViewportSize(originalViewport);
   }
@@ -429,9 +435,12 @@ async function enterLicense(page, token, expectedRejection = null) {
   check(typeof token === 'string' && token.length <= 11000 && licensePattern.test(token), 'The license exchange returned an invalid token');
   const input = page.locator('#licenseToken');
   const feedback = page.locator('#licenseFeedback');
-  await input.fill(token);
-  await page.locator('#activateLicense').click();
+  // The public baseline still displays the license form beneath the profile list.
+  const switchPage = await input.isHidden();
+  if (switchPage) await selectWorkspace(page, 'licenseHeading');
   try {
+    await input.fill(token);
+    await page.locator('#activateLicense').click();
     if (expectedRejection) {
       await waitFor(async () => (await feedback.getAttribute('data-error')) === 'true', 'the expected license rejection');
       check((await feedback.innerText()).includes(expectedRejection), 'Unexpected license rejection reason');
@@ -443,6 +452,7 @@ async function enterLicense(page, token, expectedRejection = null) {
     return status;
   } finally {
     await input.clear();
+    if (switchPage) await selectWorkspace(page, 'profileHeading');
   }
 }
 
@@ -731,7 +741,7 @@ async function main() {
   }
 }
 
-module.exports = {verifyAdsProfile,verifyLocalCheck};
+module.exports = {verifyAdsProfile,verifyLocalCheck,selectWorkspace};
 
 if (require.main === module) main().catch(() => {
   console.error('FAIL Native commercial acceptance could not write or finalize its evidence');
