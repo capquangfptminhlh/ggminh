@@ -88,7 +88,13 @@ class Store {
     this.dbDigest=null;
     this.data = this.load();
   }
+  assertDatabaseFile() {
+    const stat = fs.lstatSync(this.dbFile,{throwIfNoEntry:false});
+    if (stat && (!stat.isFile() || stat.nlink !== 1))
+      throw Error('Tệp dữ liệu hồ sơ phải là tệp riêng, không dùng liên kết.');
+  }
   load() {
+    this.assertDatabaseFile();
     if (fs.existsSync(this.dbFile)) {
       // Never silently overwrite damaged customer profiles.
       const content=fs.readFileSync(this.dbFile, 'utf8');
@@ -151,6 +157,7 @@ class Store {
     });
   }
   assertCurrent(){
+    this.assertDatabaseFile();
     let current=null;
     try{current=crypto.createHash('sha256').update(fs.readFileSync(this.dbFile)).digest('hex')}
     catch(error){if(error.code!=='ENOENT')throw error}
@@ -161,6 +168,15 @@ class Store {
   }
   publicProfile(profile) {
     const result = { ...profile, proxy: { ...(profile.proxy || {}) } };
+    if (this.resolveAdsCustomer && Object.hasOwn(profile,'adsCustomerId')) {
+      delete result.adsCustomerId;
+      result.adsLocked = true;
+    }
+    if (this.resolveAdsCustomer && profile.adsCustomerToken !== undefined) {
+      try { result.adsCustomerId = this.resolveAdsCustomer(profile); }
+      catch { result.adsLocked = true; }
+      delete result.adsCustomerToken;
+    }
     delete result.proxy.pass;
     delete result.proxy.password;
     delete result.proxy.user;
@@ -174,15 +190,20 @@ class Store {
   }
   saveProfile(input,options={}) {
     if (!input || typeof input !== 'object' || Array.isArray(input)) throw new Error('Invalid profile');
-    const id = input.id ? assertId(input.id) : 'pb_' + crypto.randomUUID().replace(/-/g, '').slice(0, 12);
+    // A generated ID must never turn a create into an edit of an existing session.
+    const id = input.id ? assertId(input.id) :
+      'pb_' + crypto.randomUUID().replace(/-/g, '').slice(0, input.nativeBrowser ? 32 : 12);
     if(!this.mutationLocks?.has(id.toLowerCase()))
-      return this.withProfileMutation(id,()=>this.saveProfile({...input,id},options));
+      return this.withProfileMutation(id,()=>this.saveProfile({...input,id},
+        input.id ? options : {...options,generatedId:true}));
     const hasSitePermissionsPreference = Object.hasOwn(input, 'blockSitePermissions');
     if (hasSitePermissionsPreference && typeof input.blockSitePermissions !== 'boolean')
       throw new Error('blockSitePermissions must be a boolean');
     const name = String(input.name || '').trim();
     if (!name || name.length > 160) throw new Error('Profile name must be 1–160 characters');
     const existingIndex = this.data.profiles.findIndex(p => p.id === id);
+    if (existingIndex >= 0 && (!input.id || options.generatedId))
+      throw Error('Trùng mã hồ sơ tự sinh. Vui lòng tạo lại.');
     const foldedId=id.toLowerCase();
     if(this.data.profiles.some((p,index)=>index!==existingIndex &&
        typeof p?.id==='string' && p.id.toLowerCase()===foldedId))
@@ -285,6 +306,7 @@ class Store {
       ...old, id, name,
       ...(hasSitePermissionsPreference ? { blockSitePermissions: input.blockSitePermissions } : {}),
       ...(nativeSpec ? {nativeBrowser} : {}),
+      ...(nativeSpec && input.adsCustomerToken !== undefined ? {adsCustomerToken:input.adsCustomerToken} : {}),
       // A partial edit must preserve the selected engine, especially
       // when clients POST only {id, name} through the Local API.
       engine:engineFamily,engine_type:type,

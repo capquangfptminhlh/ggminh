@@ -20,14 +20,40 @@ const editions = {
 const PREVIEW_ISSUER_SPKI = '4d7706893b134e4cb2cfe266eebed30ed9bf5ea4c17a4317d18744b00fdf9117';
 const browsers = ['chrome','edge','firefox'];
 const {profileProxy} = require('./proxyCheck');
-const saveKeys = ['proxy','id','name','startUrl','nativeBrowser','blockSitePermissions','group','notes'];
+const {adsBinding,assertUniqueProfile,checkAdsLaunch,createCustomerVault} = require('./adsProfiles');
+const saveKeys = ['adsCustomerId','proxy','id','name','startUrl','nativeBrowser','blockSitePermissions','group','notes'];
+const sqliteFiles = name => ['', '-journal', '-wal', '-shm'].map(suffix => name + suffix);
 const storageChecks = {
-  chromium: [['Default',true],['Default/Network',true],['Default/Network/Cookies',false],
-    ['Default/Cookies',false],['Default/Local Storage',true],['Default/IndexedDB',true],
-    ['Default/Service Worker',true],['Default/Cache',true]],
-  firefox: [['cookies.sqlite',false],['places.sqlite',false],['webappsstore.sqlite',false],
-    ['storage',true],['storage/default',true],['cache2',true]]
+  chromium: {
+    files: ['Local State','Default/Preferences','Default/Secure Preferences','Default/Network/Cookies',
+      ...['Cookies','History','Login Data','Web Data'].flatMap(name => sqliteFiles('Default/' + name))],
+    directories: ['Default','Default/Cache'],
+    sessions: ['Network','Local Storage','Session Storage','IndexedDB','Service Worker','WebStorage',
+      'Storage','File System','Sessions','Local Extension Settings'].map(name => 'Default/' + name)
+  },
+  firefox: {
+    files: ['user.js','prefs.js','sessionstore.jsonlz4','logins.json',
+      ...['cookies.sqlite','places.sqlite','webappsstore.sqlite','storage.sqlite','permissions.sqlite',
+        'key4.db','cert9.db'].flatMap(sqliteFiles)],
+    directories: ['storage/default','storage/permanent','cache2'],
+    sessions: ['storage','sessionstore-backups']
+  }
 };
+
+// Expiry must not remove a live directory through a differently cased name on
+// Windows. Include IDs already queued for permanent cleanup in the same check.
+function duplicateStorageIds(data) {
+  const seen = new Set(), duplicates = new Set();
+  function visit(id) {
+    const key = assertProfileId(id).toLowerCase();
+    if (seen.has(key)) duplicates.add(key);
+    seen.add(key);
+  }
+  for (const profile of data.profiles) visit(profile.id);
+  for (const item of data.trash || []) visit(item.profile.id);
+  for (const id of data.cleanupQueue || []) visit(id);
+  return duplicates;
+}
 
 function storageEntry(root, file, directory) {
   rejectSymlinks(root,file);
@@ -38,6 +64,32 @@ function storageEntry(root, file, directory) {
     throw Error('Dữ liệu hồ sơ không nằm trong tệp hoặc thư mục riêng.');
   }
   return true;
+}
+
+// Limit synchronous work to session storage. Check metadata only and never
+// follow a directory junction. An incomplete check must not report success.
+function inspectSessionStorage(profileDir, checks) {
+  let remaining = 32768;
+  function walk(folder, depth) {
+    if (depth > 32) throw Error('Thư mục dữ liệu hồ sơ quá sâu.');
+    const dir = fs.opendirSync(folder);
+    try {
+      for (let item; (item = dir.readSync()) !== null;) {
+        if (--remaining < 0) throw Error('Quá nhiều tệp để kiểm tra dữ liệu hồ sơ.');
+        const file = path.join(folder,item.name);
+        const stat = fs.lstatSync(file);
+        if (stat.isSymbolicLink()) throw Error('Phát hiện liên kết trong dữ liệu hồ sơ.');
+        if (stat.isDirectory()) walk(file,depth+1);
+        else if (!stat.isFile() || stat.nlink !== 1) throw Error('Tệp dữ liệu hồ sơ không riêng biệt.');
+      }
+    } finally { dir.closeSync(); }
+  }
+  for (const relative of checks.directories) storageEntry(profileDir,path.join(profileDir,relative),true);
+  for (const relative of checks.files) storageEntry(profileDir,path.join(profileDir,relative),false);
+  for (const relative of checks.sessions) {
+    const folder = path.join(profileDir,relative);
+    if (storageEntry(profileDir,folder,true)) walk(folder,0);
+  }
 }
 
 function validateEdition(config) {
@@ -85,6 +137,8 @@ function profileView(profile) {
   const {id,name,startUrl,nativeBrowser,blockSitePermissions,group,notes,updatedAt} = profile;
   const date = typeof updatedAt === 'string' ? Date.parse(updatedAt) : NaN;
   return {id,name,startUrl,nativeBrowser,
+    ...(profile.adsCustomerId ? {adsCustomerId:profile.adsCustomerId} : {}),
+    ...(profile.adsLocked ? {adsLocked:true} : {}),
     ...(nativeBrowser === 'camoufox' && profile.proxy && profile.proxy.type !== 'direct'
       ? {proxy:profileProxy(profile.proxy)} : {}),
     group:typeof group === 'string' && group.trim() ? group : 'Default',
@@ -110,14 +164,20 @@ function profileOrganization(input) {
   return fields;
 }
 
-function createNativeService({storageDir, edition, clock = Date.now, readBrowserIcon, camoufox,
+function createNativeService({storageDir, edition, clock = Date.now, readBrowserIcon, camoufox, safeStorage,
   launcherFactory = (store, options) => new BrowserLauncher(store, options)} = {}) {
   const publicKey = validateEdition(edition);
+  const baseStat = fs.lstatSync(storageDir,{throwIfNoEntry:false});
+  if (baseStat && !baseStat.isDirectory()) throw Error('Thư mục dữ liệu hồ sơ không hợp lệ.');
   const manager = new LicenseManager(storageDir, {publicKey,clock});
   const policy = new OfflineLicensePolicy(storageDir, manager, {clock});
   const store = new Store(storageDir, {nativeCamoufox: Boolean(camoufox)});
-  store.purgeExpiredTrashedProfiles(clock());
-  const launcher = launcherFactory(store, {nativeOnly:true, nativeCamoufox:camoufox});
+  if (!duplicateStorageIds(store.data).size) store.purgeExpiredTrashedProfiles(clock());
+  const customerVault = createCustomerVault(safeStorage);
+  store.resolveAdsCustomer = customerVault.resolve;
+  const launcher = launcherFactory(store, {
+    nativeOnly:true, nativeCamoufox:camoufox, nativeStorageGuard:assertStorageReady
+  });
   store.licensePolicy = policy;
   launcher.licensePolicy = policy;
   const backups = new NativeProfileBackups(store, launcher, manager.installationId);
@@ -154,21 +214,23 @@ function createNativeService({storageDir, edition, clock = Date.now, readBrowser
     try {
       const engine = resolveNativeEngineType(profile);
       const {profileDir} = isolatedPaths(storageDir,id,engine==='firefox'?'gecko':engine);
-      const sameId = other => other.id.toLowerCase() === id.toLowerCase();
-      const collision = store.getProfiles().filter(sameId).length !== 1 ||
-        store.getTrashedProfiles().some(sameId);
-      if (collision) throw Error('Mã hồ sơ trùng trong kho lưu trữ.');
+      if (duplicateStorageIds(store.data).has(id.toLowerCase())) throw Error('Mã hồ sơ trùng trong kho lưu trữ.');
+      if (!fs.lstatSync(storageDir).isDirectory()) throw Error('Thư mục lưu trữ không hợp lệ.');
       initialized = storageEntry(storageDir,profileDir,true);
       checks.push({id:'separate-profile-directory',ok:true});
-      for (const [relative,directory] of storageChecks[engine === 'camoufox' ? 'firefox' : engine]) {
-        if (initialized) storageEntry(storageDir,path.join(profileDir,relative),directory);
-      }
+      storageEntry(storageDir,path.join(storageDir,'downloads',id),true);
+      if (initialized) inspectSessionStorage(profileDir,storageChecks[engine === 'camoufox' ? 'firefox' : engine]);
       checks.push({id:'storage-paths',ok:true});
     } catch {
       checks.push({id:checks.length ? 'storage-paths' : 'separate-profile-directory',ok:false});
     }
     return {state:checks.some(check => !check.ok)?'blocked':initialized?'separate':'uninitialized',
       checkedAt:new Date(clock()).toISOString(), checks};
+  }
+
+  function assertStorageReady(id) {
+    if (inspectProfile(id).state === 'blocked')
+      throw Error('Kiểm tra lưu trữ chưa đạt. Giữ hồ sơ đóng và kiểm tra thư mục dữ liệu.');
   }
 
   function detectNativeBrowsers() {
@@ -241,6 +303,9 @@ function createNativeService({storageDir, edition, clock = Date.now, readBrowser
   }
 
   return {
+    loadCustomerIds: () => customerVault.load([
+      ...store.data.profiles, ...(store.data.trash || []).map(entry => entry.profile)
+    ]),
     inspectProfile,
     listProfileBackups: id => backups.list(id),
     createProfileBackup: (id, password) =>
@@ -271,6 +336,7 @@ function createNativeService({storageDir, edition, clock = Date.now, readBrowser
       if (!browsers.includes(input.nativeBrowser) && !(isCamoufox && camoufox))
         throw Error('Trình duyệt này chưa được hỗ trợ.');
       const fields = profileOrganization(input);
+      input = {...input};
       const previous = input.id === undefined ? null : profileView(existingProfile(input.id));
       if (previous && previous.nativeBrowser !== input.nativeBrowser) {
         throw Error('Hãy tạo hồ sơ mới để đổi trình duyệt.');
@@ -282,27 +348,50 @@ function createNativeService({storageDir, edition, clock = Date.now, readBrowser
       let startUrl;
       try { startUrl = safeWebUrl(input.startUrl); }
       catch { throw Error('Trang khởi động phải là địa chỉ HTTP hoặc HTTPS hợp lệ.'); }
-      const saved = profileView(store.saveProfile({...input,...fields,startUrl,
-        engine:spec.engine, engine_type:spec.engineType,
-        fingerprint:{mode:'native'}, proxy}));
-      if (!previous) activity.record('profile-created',saved);
-      else if (Object.keys(saved).some(key => key !== 'updatedAt' && saved[key] !== previous[key]))
-        activity.record('profile-updated',saved);
-      return saved;
+      if (previous?.adsLocked) throw Error('Mã Google Ads đang khóa. Hãy mở bằng tài khoản Windows đã tạo hồ sơ.');
+      const adsCustomerId = adsBinding(startUrl,input.adsCustomerId,previous?.adsCustomerId);
+      if (!previous) policy.assertCapacity(store.getProfiles().length,1);
+      const id = input.id || 'pb_' + crypto.randomUUID().replace(/-/g, '');
+      function commit(adsCustomerToken) {
+        // Encryption is asynchronous. Repeat the checks against current data
+        // and never overwrite a newer edit, even on concurrent double-submit.
+        if (previous && JSON.stringify(profileView(existingProfile(id))) !== JSON.stringify(previous))
+          throw Error('Hồ sơ đã thay đổi. Hãy kiểm tra và lưu lại.');
+        assertUniqueProfile({id:input.id,name:input.name,adsCustomerId},store.getProfiles(),recoverableProfiles(clock()));
+        const saved = profileView(store.saveProfile({name:input.name,...fields,id,startUrl,adsCustomerToken,
+          ...(input.blockSitePermissions !== undefined ? {blockSitePermissions:input.blockSitePermissions} : {}),
+          nativeBrowser:input.nativeBrowser,
+          engine:spec.engine, engine_type:spec.engineType,
+          fingerprint:{mode:'native'}, proxy},{generatedId:!previous}));
+        if (!previous) activity.record('profile-created',saved);
+        else if (Object.keys(saved).some(key => key !== 'updatedAt' && saved[key] !== previous[key]))
+          activity.record('profile-updated',saved);
+        return saved;
+      }
+      if (adsCustomerId && !previous?.adsCustomerId)
+        return customerVault.seal(id,adsCustomerId).then(commit);
+      return commit();
     },
-    async startProfile(id) {
+    async startProfile(id, confirmedAdsCustomerId) {
       const profile = existingProfile(id);
       policy.require('profiles');
+      if (profile.adsLocked) throw Error('Mã Google Ads đang khóa. Hãy mở bằng tài khoản Windows đã tạo hồ sơ.');
+      checkAdsLaunch(profile,confirmedAdsCustomerId);
+      assertUniqueProfile(profile,store.getProfiles(),recoverableProfiles(clock()));
       const isCamoufox = profile.nativeBrowser === 'camoufox';
       if (isCamoufox) camoufoxStarts += 1;
       try {
         backups.recover(id);
-        if (inspectProfile(id).state === 'blocked') throw Error('Kiểm tra lưu trữ chưa đạt. Giữ hồ sơ đóng và kiểm tra thư mục dữ liệu.');
         if (isCamoufox) {
           const state = camoufox ? await camoufox.refreshAsync().catch(() => null) : null;
           if (state?.valid !== true || !camoufoxAvailable())
             throw Error('Engine Camoufox chưa sẵn sàng. Kiểm tra mục Trình duyệt.');
         }
+        // BrowserLauncher checks under the profile lock after all asynchronous
+        // engine and proxy checks. Other launchers still need the service check.
+        if (launcher.nativeStorageGuard !== assertStorageReady) assertStorageReady(id);
+        if (JSON.stringify(existingProfile(id)) !== JSON.stringify(profile))
+          throw Error('Hồ sơ vừa thay đổi. Hãy kiểm tra và mở lại.');
         const started = await launcher.start(id);
         failedStarts.delete(id);
         if (!started.alreadyRunning) activity.record('profile-opened',profile);
@@ -346,6 +435,8 @@ function createNativeService({storageDir, edition, clock = Date.now, readBrowser
         throw Error('Hồ sơ không còn trong thùng rác hoặc đã quá hạn khôi phục.');
       }
       policy.assertCapacity(store.getProfiles().length, 1);
+      const restored = recoverableProfiles(now).find(entry => entry.id === id);
+      assertUniqueProfile(restored,store.getProfiles(),[]);
       const profile = profileView(store.restoreTrashedProfile(id, now));
       activity.record('profile-restored',profile);
       return profile;

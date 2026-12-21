@@ -40,10 +40,12 @@ class BrowserLauncher {
   constructor(store, { spawnProcess = spawn, proxyVault = null, extensionManager = null,
     stopProcess = stopBrowserProcess, downloadsRoot = null, peerGuardFactory,
     resourceGuard = null, proxyProbe, profileLockOptions = {}, nativeOnly = false, nativeCamoufox = null,
+    nativeStorageGuard = null,
     completionVerifier = proc => isJobSupervisor(proc) && proc.jobComplete === true } = {}) {
     this.store = store;
     this.nativeOnly = nativeOnly === true;
     this.nativeCamoufox = nativeCamoufox;
+    this.nativeStorageGuard = nativeStorageGuard;
     this.proxyVault = proxyVault;
     this.extensionManager = extensionManager;
     this.spawnProcess = spawnProcess===spawn && process.platform==='win32' ? spawnJobSupervisor : spawnProcess;
@@ -304,6 +306,7 @@ class BrowserLauncher {
       const error=Error('STORE_CONFLICT: Hồ sơ đã thay đổi trong lúc mở.');
       error.code='STORE_CONFLICT';throw error;
     }
+    if (this.nativeOnly) this.nativeStorageGuard?.(profile.id);
     // The CDP port is unauthenticated (any local process/user can read the
     // profile's cookies), so it opens only on the explicit automation opt-in.
     const port = !this.nativeOnly && engine === 'chromium' && require('../security/cdpPolicy').cdpAllowed(this.store.getSettings()) ?
@@ -392,7 +395,7 @@ class BrowserLauncher {
       args.unshift('--edge-skip-compat-layer-relaunch', '--disable-features=msEdgeStartupBoost');
     }
 
-    console.log(`[BrowserLauncher] Launching ${profile.name} (${profile.id}) on port ${port}...`);
+    if (!this.nativeOnly) console.log(`[BrowserLauncher] Launching ${profile.name} (${profile.id}) on port ${port}...`);
     const rawTz = this.nativeOnly ? null : profile.proxy?.timezone || profile.fingerprint?.timezone;
     let validTz = null;
     if (typeof rawTz === 'string' && rawTz.length > 0 && rawTz.length <= 80) {

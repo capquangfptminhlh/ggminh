@@ -3,7 +3,7 @@
 const path = require('node:path');
 const fs = require('node:fs');
 const {pathToFileURL} = require('node:url');
-const {app, BrowserWindow, clipboard, dialog, ipcMain} = require('electron');
+const {app, BrowserWindow, clipboard, dialog, ipcMain, safeStorage} = require('electron');
 const {createNativeService, validateEdition} = require('./service');
 const {createNativeProxyCheck} = require('./proxyCheck');
 const {PinnedCamoufoxManager} = require('../engine/camoufoxPinnedManager');
@@ -55,6 +55,7 @@ async function start() {
     null;
   const service = createNativeService({
     storageDir,
+    safeStorage,
     edition,
     camoufox,
     readBrowserIcon:async executable => {
@@ -62,6 +63,7 @@ async function start() {
       return image.isEmpty() ? null : image.toPNG();
     }
   });
+  await service.loadCustomerIds();
   window = new BrowserWindow({width:1120,height:760,minWidth:620,minHeight:520,autoHideMenuBar:true,
     backgroundColor:'#f5f7fb', title:edition.productName,
     webPreferences:{contextIsolation:true,nodeIntegration:false,sandbox:true,preload:path.join(__dirname,'preload.js')}});

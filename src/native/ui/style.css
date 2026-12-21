@@ -811,9 +811,26 @@ dialog .dialog-actions {
 .activity-pagination { padding: 9px var(--panel-padding) 13px; }
 .activity-list:not(:empty) { padding-bottom: 8px; }
 
-#profileDialog { width: min(calc(100% - 24px), 560px); }
+#profileDialog { width: min(calc(100% - 24px), 560px); overflow-y: auto; scroll-padding-bottom: 78px; }
 #profileNotes { min-height: 72px; resize: vertical; }
 .profile-form-options { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 9px; align-items: start; }
+.url-heading { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 5px; }
+#googleAdsPreset {
+  min-height: 34px;
+  padding: 5px 10px;
+  border-color: var(--border);
+  color: var(--accent-hover);
+  background: var(--accent-soft);
+  font-size: .84rem;
+}
+#googleAdsPreset:hover { border-color: var(--accent); }
+.profile-ads, #adsLaunchCustomer, #adsCustomerId { font-variant-numeric: tabular-nums; }
+.profile-ads { font-size: .83rem; font-weight: 600; color: var(--accent-hover); }
+#adsLaunchName { font-size: 1.1rem; font-weight: 600; }
+#adsLaunchCustomer { font-size: 1.55rem; font-weight: 700; color: var(--accent-hover); }
+#adsLaunchDialog .dialog-actions { flex-wrap: wrap; }
+#adsFields { gap: 7px; }
+#adsCustomerId { letter-spacing: .04em; }
 
 @media (max-width: 610px) {
   .profile-refinements label { flex: 1 1 145px; }

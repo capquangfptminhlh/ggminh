@@ -12,7 +12,7 @@ contextBridge.exposeInMainWorld('lhm', {
   restoreProfileBackup: (id, backupId, password) => ipcRenderer.invoke('native:restore-profile-backup', id, backupId, password),
   removeProfileBackup: (id, backupId) => ipcRenderer.invoke('native:remove-profile-backup', id, backupId),
   saveProfile: profile => ipcRenderer.invoke('native:save-profile', profile),
-  startProfile: id => ipcRenderer.invoke('native:start-profile', id),
+  startProfile: (id,confirmedAdsCustomerId) => ipcRenderer.invoke('native:start-profile', id,confirmedAdsCustomerId),
   stopProfile: id => ipcRenderer.invoke('native:stop-profile', id),
   trashProfile: id => ipcRenderer.invoke('native:trash-profile', id),
   moveSelectedProfiles: (ids, group) => ipcRenderer.invoke('native:move-selected-profiles', ids, group),

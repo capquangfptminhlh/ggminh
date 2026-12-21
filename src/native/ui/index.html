@@ -67,8 +67,8 @@
         <div class="panel-header profile-header">
           <h2 id="profileHeading" tabindex="-1">Danh sách hồ sơ</h2>
           <label class="search" for="searchProfiles">
-            <span class="visually-hidden">Tìm tên, nhóm hoặc ghi chú</span>
-            <input id="searchProfiles" type="search" autocomplete="off" placeholder="Tìm tên, nhóm hoặc ghi chú">
+            <span class="visually-hidden">Tìm tên, mã Google Ads, nhóm hoặc ghi chú</span>
+            <input id="searchProfiles" type="search" autocomplete="off" placeholder="Tìm tên, mã Google Ads, nhóm…">
           </label>
         </div>
         <div class="profile-toolbar">
@@ -260,8 +260,18 @@
         </div>
       </div>
       <div class="field">
-        <label for="profileUrl">Trang khởi động</label>
-        <input id="profileUrl" type="url" inputmode="url" required spellcheck="false" placeholder="https://example.com/">
+        <div class="url-heading">
+          <label for="profileUrl">Trang khởi động</label>
+          <button type="button" class="button" id="googleAdsPreset" aria-controls="profileUrl adsFields">Dùng trang Google Ads</button>
+        </div>
+        <input id="profileUrl" type="url" inputmode="url" required spellcheck="false" placeholder="https://example.com/" aria-describedby="adsUrlWarning">
+        <p id="adsUrlWarning" class="feedback" data-error="true" hidden>Chọn “Dùng trang Google Ads” để mở trang tổng quan mà không kèm thông tin tài khoản trong liên kết.</p>
+      </div>
+      <div id="adsFields" class="field privacy-field" hidden>
+        <label for="adsCustomerId">Mã khách hàng Google Ads</label>
+        <input id="adsCustomerId" type="text" inputmode="numeric" autocomplete="off" spellcheck="false"
+          placeholder="123-456-7890" aria-describedby="adsCustomerHelp" disabled>
+        <p class="field-help" id="adsCustomerHelp"></p>
       </div>
       <div id="profileNetwork" hidden>
         <div class="field">
@@ -291,6 +301,25 @@
         <button id="saveProfile" class="button primary" type="submit">Lưu hồ sơ</button>
       </div>
     </form>
+  </dialog>
+
+  <dialog id="adsLaunchDialog" aria-labelledby="adsLaunchTitle" aria-describedby="adsLaunchCustomer adsLaunchHelp">
+    <div class="dialog-form">
+      <h2 id="adsLaunchTitle">Kiểm tra hồ sơ Google Ads</h2>
+      <div>
+        <p id="adsLaunchName" dir="auto"></p>
+        <p id="adsLaunchContext" class="field-help"></p>
+      </div>
+      <div class="privacy-field">
+        <p class="field-help">Mã khách hàng dự kiến</p>
+        <p id="adsLaunchCustomer"></p>
+      </div>
+      <p class="field-help" id="adsLaunchHelp">Mã này chỉ để đối chiếu trên máy. Sau khi mở, hãy kiểm tra mã trong Google Ads trước khi thay đổi chiến dịch hoặc ngân sách.</p>
+      <div class="dialog-actions">
+        <button id="cancelAdsLaunch" type="button" class="button" autofocus>Hủy</button>
+        <button id="confirmAdsLaunch" type="button" class="button primary">Mở Google Ads</button>
+      </div>
+    </div>
   </dialog>
 
   <dialog id="bulkGroupDialog" aria-labelledby="bulkGroupTitle" aria-describedby="bulkGroupSelection">

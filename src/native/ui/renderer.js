@@ -48,6 +48,9 @@ function showProfileNetwork() {
 profileBrowser.addEventListener('change',showProfileNetwork);
 profileRoute.addEventListener('change',showProfileNetwork);
 const profileUrl = byId('profileUrl');
+const adsCustomerId = byId('adsCustomerId');
+const adsLaunchDialog = byId('adsLaunchDialog');
+const adsOverview = 'https://ads.google.com/aw/overview';
 const profileGroup = byId('profileGroup');
 const profileNotes = byId('profileNotes');
 const profileBlock = byId('profileBlock');
@@ -149,6 +152,30 @@ function searchKey(value) {
   return value.normalize('NFD').replace(/\p{M}/gu, '').replace(/[đĐ]/g, 'd').toLocaleLowerCase('vi-VN').trim();
 }
 
+function adsDestination(value) {
+  try {
+    const url = new URL(value);
+    if (url.hostname.replace(/\.$/, '') !== 'ads.google.com') return null;
+    return {valid:url.origin === 'https://ads.google.com' && !url.username && !url.password &&
+      ['/', '/aw', '/aw/', '/aw/overview', '/aw/overview/'].includes(url.pathname) && !/[?#]/.test(value)};
+  } catch {
+    return null;
+  }
+}
+
+function formatAdsId(value) {
+  return /^\d{10}$/.test(value || '') ? value.replace(/^(\d{3})(\d{3})(\d{4})$/, '$1-$2-$3') : '';
+}
+
+function isAdsProfile(profile) {
+  return !!(profile.adsLocked || profile.adsCustomerId || adsDestination(profile.startUrl));
+}
+
+function adsLabel(profile) {
+  if (profile.adsLocked) return 'Google Ads · Mã đang khóa trên Windows';
+  return 'Google Ads · ' + (formatAdsId(profile.adsCustomerId) || 'Cần bổ sung mã');
+}
+
 function renderGroupChoices(profiles) {
   const groups = new Map();
   for (const profile of profiles) {
@@ -207,9 +234,11 @@ function renderProfiles() {
   const profiles = snapshot.profiles.filter(profile => {
     if (profileFilter !== 'all' && sessions.has(profile.id) !== (profileFilter === 'active')) return false;
     const name = groupName(profile);
-    return (!group || groupKey(name) === group) &&
-      (!browser || profile.nativeBrowser === browser) &&
-      (!term || searchKey([profile.name, name || 'Chưa phân nhóm', profile.notes ?? ''].join(' ')).includes(term));
+    if (group && groupKey(name) !== group || browser && profile.nativeBrowser !== browser) return false;
+    if (!term) return true;
+    const fields = [profile.name, name || 'Chưa phân nhóm', profile.notes ?? ''];
+    if (isAdsProfile(profile)) fields.push(adsLabel(profile), profile.adsCustomerId || '');
+    return searchKey(fields.join(' ')).includes(term);
   });
   profiles.sort((a, b) => {
     const recent = sort === 'recent' ? (Date.parse(b.updatedAt) || 0) - (Date.parse(a.updatedAt) || 0) : 0;
@@ -236,8 +265,9 @@ function renderProfiles() {
     const row = text('li', '', 'profile-row');
     if (busy) row.setAttribute('aria-busy', 'true');
     const identity = text('div', '', 'profile-identity');
-    const url = text('p', profile.startUrl, 'profile-url');
-    url.title = profile.startUrl;
+    const ads = isAdsProfile(profile);
+    const url = ads ? text('p', adsLabel(profile), 'profile-ads') : text('p', profile.startUrl, 'profile-url');
+    url.title = url.textContent;
     const identityText = text('div', '', 'profile-identity-text');
     const name = text('p', profile.name, 'profile-name');
     name.title = profile.name;
@@ -275,7 +305,8 @@ function renderProfiles() {
     const run = makeButton(runLabel, runAction, profile, () => runProfileAction(profile, runAction),
       {disabled: busy || (!session && unavailable) || !!(session?.stopping && !session.waitingForDialog)});
     run.classList.add('profile-run');
-    const edit = makeButton('Sửa', 'edit', profile, () => openEditor(profile), {disabled: busy || !!session});
+    if (ads && !session) run.setAttribute('aria-haspopup', 'dialog');
+    const edit = makeButton('Sửa', 'edit', profile, () => openEditor(profile), {disabled: busy || !!session || !!profile.adsLocked});
     const inspect = makeButton('Kiểm tra', 'inspect', profile, () => checkProfileStorage(profile));
     const backup = makeButton('Sao lưu', 'backup', profile, () => openBackups(profile), {disabled: busy || !!session});
     backup.setAttribute('aria-haspopup', 'dialog');
@@ -329,6 +360,7 @@ function renderTrash() {
     const identity = document.createElement('div');
     identity.append(text('p', profile.name, 'profile-name'), text('p',
       browserNames[profile.nativeBrowser] + (profile.expiresAt ? ' · Hạn khôi phục ' + formatDate(profile.expiresAt) : ''), 'profile-meta'));
+    if (isAdsProfile(profile)) identity.append(text('p', adsLabel(profile), 'profile-ads'));
     row.append(identity, makeButton('Khôi phục', 'restore', profile, () => runProfileAction(profile, 'restore'),
       { disabled: pending.has(profile.id) }));
     return row;
@@ -505,8 +537,45 @@ async function refreshAfterAction() {
   await refreshSnapshot();
 }
 
+byId('cancelAdsLaunch').addEventListener('click', () => adsLaunchDialog.close());
+byId('confirmAdsLaunch').addEventListener('click', () => adsLaunchDialog.close('open'));
+
+async function confirmAdsProfile(profile) {
+  if (adsLaunchDialog.open) return false;
+  if (profile.adsLocked) {
+    showProfileNotice(profile.id, 'Hãy mở lại bằng tài khoản Windows đã lưu mã Google Ads.', true);
+    return false;
+  }
+  const customer = formatAdsId(profile.adsCustomerId);
+  if (!customer || !adsDestination(profile.startUrl)?.valid) {
+    showProfileNotice(profile.id, 'Chọn Sửa để đặt trang Google Ads và bổ sung mã khách hàng trước khi mở.', true);
+    return false;
+  }
+  byId('adsLaunchName').textContent = profile.name;
+  byId('adsLaunchContext').textContent = [browserNames[profile.nativeBrowser], groupName(profile)].filter(Boolean).join(' · ');
+  byId('adsLaunchCustomer').textContent = customer;
+  adsLaunchDialog.returnValue = '';
+  const closed = new Promise(resolve => adsLaunchDialog.addEventListener('close', resolve, {once:true}));
+  adsLaunchDialog.showModal();
+  await closed;
+  return adsLaunchDialog.returnValue === 'open';
+}
+
+async function startReviewedProfile(id, profile) {
+  if (!isAdsProfile(profile)) return api.startProfile(id);
+  // The profile list may have refreshed while the user was reviewing the account.
+  const fresh = await api.snapshot();
+  const current = fresh.profiles.find(item => item.id === id);
+  const context = ['name', 'nativeBrowser', 'group', 'startUrl', 'adsCustomerId', 'updatedAt'];
+  if (!current || context.some(key => current[key] !== profile[key]) ||
+      fresh.active.some(session => session.profileId === id)) {
+    throw Error('Hồ sơ đã thay đổi. Hãy kiểm tra lại trước khi mở Google Ads.');
+  }
+  return api.startProfile(id, profile.adsCustomerId);
+}
+
 const profileActions = {
-  start: { run: id => api.startProfile(id), done: 'Đã yêu cầu mở hồ sơ.', failed: 'Không thể mở hồ sơ.' },
+  start: { run: startReviewedProfile, done: 'Đã yêu cầu mở hồ sơ.', failed: 'Không thể mở hồ sơ.' },
   stop: { run: id => api.stopProfile(id), done: 'Đã yêu cầu đóng hồ sơ.', failed: 'Không thể đóng hồ sơ.' },
   trash: { run: id => api.trashProfile(id), done: 'Đã chuyển hồ sơ vào thùng rác.', failed: 'Không thể chuyển hồ sơ vào thùng rác.' },
   restore: { run: id => api.restoreProfile(id), done: 'Đã khôi phục hồ sơ.', failed: 'Không thể khôi phục hồ sơ.' }
@@ -533,6 +602,7 @@ async function checkProfileStorage(profile) {
 
 async function runProfileAction(profile, action) {
   if (pending.has(profile.id)) return;
+  if (action === 'start' && isAdsProfile(profile) && !await confirmAdsProfile(profile)) return;
   const command = profileActions[action];
   const hasActiveRow = action !== 'restore';
   pending.add(profile.id);
@@ -541,7 +611,7 @@ async function runProfileAction(profile, action) {
   feedback(workspaceFeedback, '');
   if (hasActiveRow) showProfileNotice(profile.id, '');
   try {
-    await command.run(profile.id);
+    await command.run(profile.id, profile);
     if (action === 'start' || action === 'stop') showProfileNotice(profile.id, command.done);
     else feedback(workspaceFeedback, command.done);
     await refreshAfterAction();
@@ -702,6 +772,29 @@ backupDialog.addEventListener('close', () => {
   }
 });
 
+function showAdsFields() {
+  const locked = !!formatAdsId(editing?.adsCustomerId);
+  const destination = adsDestination(profileUrl.value.trim());
+  const enabled = locked || !!destination;
+  byId('adsUrlWarning').hidden = !enabled || !!destination?.valid;
+  byId('adsFields').hidden = !enabled;
+  adsCustomerId.disabled = !enabled;
+  adsCustomerId.readOnly = locked;
+  adsCustomerId.required = enabled && !locked;
+  byId('adsCustomerHelp').textContent = locked
+    ? 'Mã này gắn với hồ sơ đã lưu. Hãy tạo hồ sơ mới cho khách hàng khác.'
+    : 'Nhập 10 chữ số để đối chiếu trên máy. Mỗi mã dùng cho một hồ sơ và không thể đổi sau khi lưu.';
+}
+
+byId('googleAdsPreset').addEventListener('click', () => {
+  profileUrl.value = adsOverview;
+  if (!editing) profileBlock.checked = true;
+  showAdsFields();
+  feedback(profileFeedback, '');
+  adsCustomerId.focus();
+});
+profileUrl.addEventListener('input', showAdsFields);
+
 function openEditor(profile = null) {
   editing = profile;
   byId('formTitle').textContent = profile ? 'Sửa hồ sơ' : 'Tạo hồ sơ';
@@ -715,6 +808,8 @@ function openEditor(profile = null) {
   byId('browserHelp').textContent = profile ? 'Để đổi trình duyệt, tạo hồ sơ mới.' :
     'Chọn một trình duyệt đã cài trên máy.';
   profileUrl.value = profile?.startUrl || '';
+  adsCustomerId.value = formatAdsId(profile?.adsCustomerId);
+  showAdsFields();
   profileGroup.value = profile ? groupName(profile) : '';
   profileNotes.value = profile?.notes || '';
   profileBlock.checked = profile?.blockSitePermissions === true;
@@ -745,6 +840,21 @@ byId('profileForm').addEventListener('submit', async event => {
 
   const profile = {name,nativeBrowser:profileBrowser.value,startUrl,group:profileGroup.value.trim(),notes:profileNotes.value};
   if (editing) profile.id = editing.id;
+  const destination = adsDestination(startUrl);
+  if (destination || editing?.adsCustomerId) {
+    if (!destination?.valid) {
+      feedback(profileFeedback, byId('adsUrlWarning').textContent, true);
+      profileUrl.focus();
+      return;
+    }
+    const customer = adsCustomerId.value.trim();
+    if (!/^(?:\d{10}|\d{3}-\d{3}-\d{4})$/.test(customer)) {
+      feedback(profileFeedback, 'Nhập mã khách hàng gồm 10 chữ số, ví dụ 123-456-7890.', true);
+      adsCustomerId.focus();
+      return;
+    }
+    profile.adsCustomerId = customer.replace(/-/g, '');
+  }
   if (profile.nativeBrowser === 'camoufox') {
     profile.proxy = profileRoute.value === 'direct' ? {type:'direct'} :
       {type:profileRoute.value,host:byId('profileHost').value.trim(),port:Number(byId('profilePort').value)};
