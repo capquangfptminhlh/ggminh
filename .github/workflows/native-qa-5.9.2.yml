@@ -1,0 +1,40 @@
+name: Native QA 5.9.2 Windows install
+on:
+  push:
+    branches: ['qa/verify-native-5.9.2-qa.1']
+    paths:
+      - '.github/workflows/native-qa-5.9.2.yml'
+      - 'test/native-qa-5.9.2.cjs'
+permissions:
+  contents: read
+
+jobs:
+  public-installer:
+    if: github.repository == 'capquangfptminhlh/ggminh'
+    runs-on: windows-2022
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Verify public downloads
+        shell: pwsh
+        run: |
+          $base = 'https://github.com/capquangfptminhlh/ggminh/releases/download/lhm-native-v5.9.2-qa.1'
+          $name = 'LHM-Browser-Native-QA-5.9.2-Setup-x64.exe'
+          $target = Join-Path $env:RUNNER_TEMP $name
+          $expected = '61bde0e9e9504e6cf4c17d7099ad47887abedd1458f70a5b422367cbe919ff27'
+          curl.exe --fail --location --silent --show-error --retry 3 --max-time 180 "$base/$name" --output $target
+          if ($LASTEXITCODE -ne 0 -or (Get-FileHash -LiteralPath $target).Hash -ne $expected) { throw 'Invalid public installer' }
+          $line = curl.exe --fail --location --silent --show-error --retry 3 --max-time 30 "$base/SHA256SUMS.txt"
+          if ($LASTEXITCODE -ne 0 -or $line -cne "$expected  $name") { throw 'Invalid public checksum' }
+          "LHM_QA_INSTALLER=$target" >> $env:GITHUB_ENV
+      - name: Install locked test dependencies
+        run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: Install, launch, restart and uninstall in a clean Windows account
+        env:
+          LHM_RUNNER_ENVIRONMENT: ${{ runner.environment }}
+        run: node test/native-qa-5.9.2.cjs
